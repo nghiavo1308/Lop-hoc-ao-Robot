@@ -1,0 +1,2382 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Yaskawa Motoman GP7 (3-DOF) — Phòng Thí Nghiệm Ảo &amp; Băng Tải Tay Hút</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            yaskawa: { 500: '#0066CC', 600: '#005BAC', 700: '#004488' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #0b1120; color: #e2e8f0; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: #1e293b;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+    }
+    .matrix-bracket {
+      border-left: 2px solid #475569;
+      border-right: 2px solid #475569;
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- Top Header -->
+  <header class="bg-slate-900/95 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-yaskawa-600 flex items-center justify-center shadow-lg shadow-blue-900/40 font-bold text-white text-xs">
+        GP7
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold text-white leading-tight">
+          Yaskawa Motoman GP7 <span class="text-sky-400 font-semibold">(3-DOF S-L-U)</span> — Phòng Thí Nghiệm Ảo
+        </h1>
+        <p class="text-[11px] text-slate-400">
+          Kỹ thuật Robot • ĐHBK TP.HCM • Động học FK/IK, Bảng D-H, Jacobian 6×3 &amp; Quỹ đạo Hình thang 60 FPS
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <span id="headerStatusBadge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
+        ● Hợp lệ
+      </span>
+      <button id="btnResetPose" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span>Về Home GP7</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 min-h-0">
+
+    <!-- LEFT: 3D Interactive Viewport & Trajectory Charts -->
+    <section class="lg:col-span-7 xl:col-span-7 relative bg-slate-950 flex flex-col min-h-[420px] lg:min-h-[calc(100vh-58px)] border-b lg:border-b-0 lg:border-r border-slate-800">
+      <!-- Top View Switcher -->
+      <div class="bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 z-10">
+        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+          <button id="vtab-3d" class="px-3 py-1 rounded-md font-semibold bg-yaskawa-600 text-white shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="box" class="w-3.5 h-3.5"></i> Mô phỏng 3D
+          </button>
+          <button id="vtab-charts" class="px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5">
+            <i data-lucide="line-chart" class="w-3.5 h-3.5"></i> Đồ thị Quỹ đạo &amp; Vận tốc
+          </button>
+        </div>
+        <span class="text-[11px] text-slate-400 hidden sm:inline mono" id="topJointSummary">S=0.0° L=0.0° U=0.0°</span>
+      </div>
+
+      <!-- 3D View Container -->
+      <div id="vpanel-3d" class="relative flex-1 flex flex-col min-h-[360px]">
+        <div id="viewport3d" class="relative flex-1 w-full h-full min-h-[340px] cursor-grab active:cursor-grabbing overflow-hidden"></div>
+
+        <!-- Top-Left Viewport Overlay: Live EE Telemetry -->
+        <div class="absolute top-3 left-3 pointer-events-none flex flex-col gap-2 max-w-[270px]">
+          <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-xl pointer-events-auto">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-sky-400">Tâm cổ tay O₃ (TCP)</span>
+              <span id="singularityBadge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                Gần kỳ dị!
+              </span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-center mono">
+              <div class="bg-slate-800/80 rounded-lg py-1 px-1.5">
+                <div class="text-[10px] text-rose-400">X (mm)</div>
+                <div id="eeX" class="text-xs font-bold text-white">480.0</div>
+              </div>
+              <div class="bg-slate-800/80 rounded-lg py-1 px-1.5">
+                <div class="text-[10px] text-emerald-400">Y (mm)</div>
+                <div id="eeY" class="text-xs font-bold text-white">0.0</div>
+              </div>
+              <div class="bg-slate-800/80 rounded-lg py-1 px-1.5">
+                <div class="text-[10px] text-sky-400">Z (mm)</div>
+                <div id="eeZ" class="text-xs font-bold text-white">815.0</div>
+              </div>
+            </div>
+            <div class="mt-1.5 text-[10px] mono text-slate-300 bg-slate-800/50 rounded px-2 py-1 text-center" id="flangeReadout">
+              Flange: [559.7, 0.0, 822.2] mm
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-center mono mt-1.5">
+              <div class="bg-slate-800/60 rounded py-0.5 px-1">
+                <div class="text-[9px] text-slate-400">Roll (ψ)</div>
+                <div id="eeRoll" class="text-[11px] font-semibold text-slate-200">0.0°</div>
+              </div>
+              <div class="bg-slate-800/60 rounded py-0.5 px-1">
+                <div class="text-[9px] text-slate-400">Pitch (θ)</div>
+                <div id="eePitch" class="text-[11px] font-semibold text-slate-200">0.0°</div>
+              </div>
+              <div class="bg-slate-800/60 rounded py-0.5 px-1">
+                <div class="text-[9px] text-slate-400">Yaw (φ)</div>
+                <div id="eeYaw" class="text-[11px] font-semibold text-slate-200">0.0°</div>
+              </div>
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>Tầm với: <strong id="eeReach" class="text-slate-200 mono">480.0</strong> mm</span>
+              <span>Max: <strong id="maxReachLabel" class="text-slate-200 mono">927</strong> mm</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-Right Viewport Overlay: Visual Toggles -->
+        <div class="absolute top-3 right-3 flex flex-col gap-1.5">
+          <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl p-2 shadow-xl flex flex-col gap-1.5 text-xs">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400 px-1">RF Display (Hệ trục)</div>
+            <div class="grid grid-cols-2 gap-1 px-1 pb-1 text-[11px] mono">
+              <label class="flex items-center gap-1.5 cursor-pointer text-slate-200"><input id="chkRF0" type="checkbox" checked class="accent-sky-400" /> RF0</label>
+              <label class="flex items-center gap-1.5 cursor-pointer text-slate-200"><input id="chkRF1" type="checkbox" checked class="accent-sky-400" /> RF1</label>
+              <label class="flex items-center gap-1.5 cursor-pointer text-slate-200"><input id="chkRF2" type="checkbox" checked class="accent-sky-400" /> RF2</label>
+              <label class="flex items-center gap-1.5 cursor-pointer text-slate-200"><input id="chkRF3" type="checkbox" checked class="accent-sky-400" /> RF3</label>
+            </div>
+            <button id="toggleFrames" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition">
+              <span class="flex items-center gap-1.5"><i data-lucide="axis-3d" class="w-3.5 h-3.5"></i> Tất cả RF</span>
+              <span class="text-[10px] uppercase font-bold">Bật</span>
+            </button>
+            <button id="toggleCoordBox" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition">
+              <span class="flex items-center gap-1.5"><i data-lucide="box" class="w-3.5 h-3.5"></i> Khung tọa độ</span>
+              <span class="text-[10px] uppercase font-bold">Bật</span>
+            </button>
+            <button id="toggleWorkspace" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition">
+              <span class="flex items-center gap-1.5"><i data-lucide="orbit" class="w-3.5 h-3.5"></i> Vùng R927</span>
+              <span class="text-[10px] uppercase font-bold">Tắt</span>
+            </button>
+            <button id="toggleWorkcell" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition">
+              <span class="flex items-center gap-1.5"><i data-lucide="factory" class="w-3.5 h-3.5"></i> Trạm CN</span>
+              <span class="text-[10px] uppercase font-bold">Tắt</span>
+            </button>
+            <button id="toggleTrail" class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-medium transition">
+              <span class="flex items-center gap-1.5"><i data-lucide="spline" class="w-3.5 h-3.5"></i> Vệt quỹ đạo</span>
+              <span class="text-[10px] uppercase font-bold">Bật</span>
+            </button>
+            <div class="grid grid-cols-2 gap-1">
+              <button id="btnClearTrail" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-[10px] transition">
+                Xóa vệt
+              </button>
+              <button id="btnExportCSV" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 hover:text-white text-[10px] font-medium transition">
+                Xuất CSV
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Bar: Camera Views & Legend -->
+        <div class="bg-slate-900/90 border-t border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-slate-400 mr-1">Góc nhìn:</span>
+            <button data-cam="iso" class="cam-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">3D Iso</button>
+            <button data-cam="front" class="cam-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Mặt XZ</button>
+            <button data-cam="side" class="cam-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Mặt YZ</button>
+            <button data-cam="top" class="cam-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Trên XY</button>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] text-slate-400">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> X</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Y</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span> Z</span>
+            <span class="hidden sm:inline text-slate-500">| Kéo chuột xoay, cuộn để zoom</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Trajectory Charts Panel -->
+      <div id="vpanel-charts" class="flex-1 overflow-y-auto p-4 hidden bg-slate-950">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div class="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+            <h3 class="text-xs font-bold text-slate-200 text-center mb-2">Profile quãng đường, vận tốc, gia tốc hình thang</h3>
+            <div class="relative h-60"><canvas id="chart-trapz"></canvas></div>
+          </div>
+          <div class="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+            <h3 class="text-xs font-bold text-slate-200 text-center mb-2">Diễn biến góc khớp D-H theo thời gian (deg)</h3>
+            <div class="relative h-60"><canvas id="chart-q"></canvas></div>
+          </div>
+          <div class="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+            <h3 class="text-xs font-bold text-slate-200 text-center mb-2">Vận tốc góc từng khớp (deg/s)</h3>
+            <div class="relative h-60"><canvas id="chart-qdot"></canvas></div>
+          </div>
+          <div class="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+            <h3 class="text-xs font-bold text-slate-200 text-center mb-2">Sai số bám quỹ đạo không gian (mm)</h3>
+            <div class="relative h-60"><canvas id="chart-err"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Control, Trajectory & Virtual Classroom Panel (6 Tabs) -->
+    <section class="lg:col-span-5 xl:col-span-5 bg-slate-900 flex flex-col lg:max-h-[calc(100vh-58px)]">
+      <!-- Navigation Tabs -->
+      <nav class="grid grid-cols-7 border-b border-slate-800 bg-slate-900/95 shrink-0 text-[10px]">
+        <button data-tab="fk" class="tab-btn py-2.5 px-1 font-semibold border-b-2 border-sky-400 text-sky-400 bg-slate-800/40 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+          <span>1. FK</span>
+        </button>
+        <button data-tab="ik" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+          <span>2. IK</span>
+        </button>
+        <button data-tab="traj" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="route" class="w-3.5 h-3.5"></i>
+          <span>3. Quỹ đạo</span>
+        </button>
+        <button data-tab="dh" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+          <span>4. Bảng DH</span>
+        </button>
+        <button data-tab="jacobian" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="sigma" class="w-3.5 h-3.5"></i>
+          <span>5. Jacobian</span>
+        </button>
+        <button data-tab="class" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="graduation-cap" class="w-3.5 h-3.5"></i>
+          <span>6. Lớp học</span>
+        </button>
+        <button data-tab="ind" class="tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight">
+          <i data-lucide="factory" class="w-3.5 h-3.5"></i>
+          <span>7. Băng tải &amp; Tay hút</span>
+        </button>
+      </nav>
+
+      <!-- Tab Contents -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+        <!-- TAB 1: FORWARD KINEMATICS (FK) -->
+        <div id="tab-fk" class="tab-panel space-y-4">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-sky-400"></i>
+                Điều khiển khớp (FK)
+              </h2>
+              <button id="btnAutoDemo" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                <span>Chạy Demo</span>
+              </button>
+            </div>
+
+            <!-- Coordinate System Switcher: Yaskawa (S, L, U) vs D-H (th1, th2, th3) -->
+            <div class="flex items-center justify-between gap-2 bg-slate-900/80 p-2 rounded-lg border border-slate-700">
+              <label for="fkCoordSys" class="text-xs font-medium text-slate-300">Hệ góc điều khiển:</label>
+              <select id="fkCoordSys" class="text-xs bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sky-300 font-medium outline-none">
+                <option value="yaskawa">Hệ trục Yaskawa (S, L, U)</option>
+                <option value="dh">Hệ trục D-H (θ₁, θ₂, θ₃)</option>
+              </select>
+            </div>
+
+            <!-- Joint 1 -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <label id="lblJ1" class="font-medium text-slate-200">Trục S (θ₁ / Đế xoay)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="numT1" type="number" min="-170" max="170" step="1" value="0" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right mono text-xs text-white" />
+                  <span class="text-slate-400">°</span>
+                </div>
+              </div>
+              <input id="sliderT1" type="range" min="-170" max="170" step="0.5" value="0" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-500 mono">
+                <span id="minJ1">-170°</span>
+                <span>Tốc độ GP7: 375°/s</span>
+                <span id="maxJ1">+170°</span>
+              </div>
+            </div>
+
+            <!-- Joint 2 -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <label id="lblJ2" class="font-medium text-slate-200">Trục L (Cánh tay dưới)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="numT2" type="number" min="-65" max="145" step="1" value="0" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right mono text-xs text-white" />
+                  <span class="text-slate-400">°</span>
+                </div>
+              </div>
+              <input id="sliderT2" type="range" min="-65" max="145" step="0.5" value="0" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-500 mono">
+                <span id="minJ2">-65°</span>
+                <span id="subJ2" class="text-slate-400">D-H θ₂ = 90.0°</span>
+                <span id="maxJ2">+145°</span>
+              </div>
+            </div>
+
+            <!-- Joint 3 -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <label id="lblJ3" class="font-medium text-slate-200">Trục U (Cánh tay trên)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="numT3" type="number" min="-70" max="190" step="1" value="0" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right mono text-xs text-white" />
+                  <span class="text-slate-400">°</span>
+                </div>
+              </div>
+              <input id="sliderT3" type="range" min="-70" max="190" step="0.5" value="0" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-500 mono">
+                <span id="minJ3">-70°</span>
+                <span id="subJ3" class="text-slate-400">D-H θ₃ = -84.8°</span>
+                <span id="maxJ3">+190°</span>
+              </div>
+            </div>
+
+            <!-- Pose Presets -->
+            <div class="pt-1">
+              <div class="text-[11px] text-slate-400 mb-2 font-medium">Tư thế mẫu nhanh (góc D-H):</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+                <button data-pose="0,90,-84.8056" class="pose-btn px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Home GP7</button>
+                <button data-pose="35,60,-104.8056" class="pose-btn px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Làm việc</button>
+                <button data-pose="0,0,0" class="pose-btn px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Duỗi thẳng</button>
+                <button data-pose="-45,115,-135" class="pose-btn px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Thu gọn</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Editable Link Lengths (DH Geometry) -->
+          <div class="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Thông số hình học D-H (mm)</h3>
+              <span class="text-[11px] text-slate-400">Chuẩn Datasheet GP7</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <label class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2">
+                <span class="block text-[10px] text-slate-400">d₁ (Cao đế)</span>
+                <input id="paramD1" type="number" min="100" max="600" value="330" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+              <label class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2">
+                <span class="block text-[10px] text-slate-400">a₁ (Lệch S-L)</span>
+                <input id="paramA1" type="number" min="0" max="200" value="40" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+              <label class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2">
+                <span class="block text-[10px] text-slate-400">a₂ (Link 2)</span>
+                <input id="paramA2" type="number" min="150" max="800" value="445" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+              <label class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2">
+                <span class="block text-[10px] text-slate-400">a₃ (Link 3)</span>
+                <input id="paramA3" type="number" min="150" max="800" step="0.01" value="441.81" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: INVERSE KINEMATICS (IK) -->
+        <div id="tab-ik" class="tab-panel hidden space-y-4">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                <i data-lucide="crosshair" class="w-4 h-4 text-sky-400"></i>
+                Tọa độ mục tiêu O₃ (Task Space)
+              </h2>
+              <button id="btnRandomTarget" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium text-white flex items-center gap-1 transition">
+                <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Ngẫu nhiên
+              </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2.5 text-xs">
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-rose-400 font-semibold">Mục tiêu X (mm)</span>
+                <input id="ikX" type="number" step="10" value="620" class="w-full bg-transparent mono font-bold text-sm text-white outline-none mt-1" />
+              </label>
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-emerald-400 font-semibold">Mục tiêu Y (mm)</span>
+                <input id="ikY" type="number" step="10" value="180" class="w-full bg-transparent mono font-bold text-sm text-white outline-none mt-1" />
+              </label>
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-sky-400 font-semibold">Mục tiêu Z (mm)</span>
+                <input id="ikZ" type="number" step="10" value="580" class="w-full bg-transparent mono font-bold text-sm text-white outline-none mt-1" />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <button id="btnElbowUp" class="py-2 px-3 rounded-lg bg-yaskawa-600 text-white font-semibold border border-blue-500 transition">
+                Elbow-Up (Khuỷu trên)
+              </button>
+              <button id="btnElbowDown" class="py-2 px-3 rounded-lg bg-slate-900 text-slate-300 hover:text-white font-medium border border-slate-700 transition">
+                Elbow-Down (Khuỷu dưới)
+              </button>
+            </div>
+
+            <div id="ikStatusBox" class="rounded-lg p-2.5 text-xs bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+              Điểm mục tiêu hợp lệ.
+            </div>
+
+            <button id="btnSolveIK" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-sky-900/30 transition">
+              <i data-lucide="navigation" class="w-4 h-4"></i>
+              <span>Di chuyển mượt tới mục tiêu (Animate IK)</span>
+            </button>
+
+            <div class="space-y-1.5 pt-1">
+              <div class="text-[11px] font-medium text-slate-400">Điểm kiểm thử (run_tests.m):</div>
+              <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                <button data-ik="480,0,815" class="ik-preset py-1.5 px-2 rounded bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Home [480,0,815]</button>
+                <button data-ik="620,180,580" class="ik-preset py-1.5 px-2 rounded bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">Dual [620,180,580]</button>
+                <button data-ik="800,800,330" class="ik-preset py-1.5 px-2 rounded bg-rose-950/60 hover:bg-rose-900/60 border border-rose-800/60 text-rose-300 transition">Ngoài tầm [800,800,330]</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: TRAJECTORY PLANNING (TRAPEZOIDAL & PICK-AND-PLACE) -->
+        <div id="tab-traj" class="tab-panel hidden space-y-3.5">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="route" class="w-4 h-4 text-sky-400"></i>
+              Hoạch định quỹ đạo (Trapezoidal Profile)
+            </h2>
+
+            <div class="flex items-center justify-between gap-2 bg-slate-900/80 p-2 rounded-lg border border-slate-700">
+              <label class="text-xs font-medium text-slate-300">Chế độ:</label>
+              <select id="trajMode" class="text-xs bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sky-300 font-medium flex-1">
+                <option value="linear">Đoạn thẳng (Linear Trapezoidal)</option>
+                <option value="pick_place">Chu trình Pick-and-Place (3 đoạn)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div class="col-span-3 text-[10px] font-semibold text-slate-400 uppercase">Điểm đầu P_start / Pick (mm)</div>
+              <input id="trSx" type="number" value="450" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              <input id="trSy" type="number" value="-260" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              <input id="trSz" type="number" value="300" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div class="col-span-3 text-[10px] font-semibold text-slate-400 uppercase">Điểm cuối P_end / Place (mm)</div>
+              <input id="trEx" type="number" value="650" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              <input id="trEy" type="number" value="260" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              <input id="trEz" type="number" value="520" class="mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">v_max (mm/s)</label>
+                <input id="trVmax" type="number" value="220" min="10" max="1500" class="w-full mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">a_max (mm/s²)</label>
+                <input id="trAmax" type="number" value="450" min="10" max="5000" class="w-full mono bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">Cấu hình IK</label>
+                <select id="trCfg" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white">
+                  <option value="elbow_up">Elbow-Up</option>
+                  <option value="elbow_down">Elbow-Down</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btnTrajCalc" class="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs py-2 px-3 rounded-lg transition">
+                Tính &amp; Chạy Quỹ đạo
+              </button>
+              <button id="btnTrajPause" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs py-2 px-3 rounded-lg transition">
+                Tạm dừng / Tiếp tục
+              </button>
+            </div>
+
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-700 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-slate-300">Tiến trình thời gian:</span>
+                <span id="trajTimeLbl" class="mono text-sky-400 font-semibold">0.00 / 0.00 s</span>
+              </div>
+              <input id="trajScrubber" type="range" min="0" max="100" value="0" class="w-full cursor-pointer" />
+              <div id="trajSummary" class="text-[11px] text-slate-400 mono leading-relaxed">
+                Độ dài: — mm | Sai số bám: — mm
+              </div>
+            </div>
+
+            <button id="btnOpenCharts" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="line-chart" class="w-3.5 h-3.5"></i> Mở tab Đồ thị Quỹ đạo &amp; Vận tốc (4 biểu đồ)
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 4: DH TABLE & MATRICES -->
+        <div id="tab-dh" class="tab-panel hidden space-y-4">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-white">Bảng Tham Số Denavit-Hartenberg (SDH)</h2>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Live</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-center mono border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-700 text-slate-400">
+                    <th class="py-2 px-1.5">Khâu i</th>
+                    <th class="py-2 px-1.5 text-sky-400">θᵢ (°)</th>
+                    <th class="py-2 px-1.5">dᵢ (mm)</th>
+                    <th class="py-2 px-1.5">aᵢ (mm)</th>
+                    <th class="py-2 px-1.5">αᵢ (°)</th>
+                  </tr>
+                </thead>
+                <tbody id="dhTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold text-white">Ma trận biến đổi thuần nhất T₀³ = T₀¹ · T₁² · T₂³</h3>
+              <select id="matrixSelect" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+                <option value="T03">Tổng hợp T₀³</option>
+                <option value="T01">Khâu 1: T₀¹</option>
+                <option value="T12">Khâu 2: T₁²</option>
+                <option value="T23">Khâu 3: T₂³</option>
+              </select>
+            </div>
+            <div id="matrixDisplay" class="matrix-bracket grid grid-cols-4 gap-1.5 text-center mono text-xs bg-slate-950/60"></div>
+          </div>
+        </div>
+
+        <!-- TAB 5: JACOBIAN & SINGULARITIES -->
+        <div id="tab-jacobian" class="tab-panel hidden space-y-4">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-white">Geometric Jacobian J(q) (6×3)</h2>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Chương 6</span>
+            </div>
+            <p class="text-[11px] text-slate-400">
+              <span class="mono text-slate-200">Jₚᵢ = zᵢ₋₁ × (pₑ − pᵢ₋₁)</span>, <span class="mono text-slate-200">Jₒᵢ = zᵢ₋₁</span> (hệ quy chiếu RF₀).
+            </p>
+            <div id="jacobianMatrixDisplay" class="matrix-bracket grid grid-cols-3 gap-1.5 text-center mono text-[11px] bg-slate-950/60"></div>
+          </div>
+
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Động học vi phân: vₑ = J(q)·q̇</h3>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-sky-400">θ̇₁ (rad/s)</span>
+                <input id="qDot1" type="number" step="0.1" value="0.5" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-sky-400">θ̇₂ (rad/s)</span>
+                <input id="qDot2" type="number" step="0.1" value="0.3" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+              <label class="bg-slate-900 border border-slate-700 rounded-lg p-2">
+                <span class="block text-[10px] text-sky-400">θ̇₃ (rad/s)</span>
+                <input id="qDot3" type="number" step="0.1" value="-0.2" class="w-full bg-transparent mono font-semibold text-white outline-none mt-0.5" />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs mono">
+              <div class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1">
+                <div class="text-[10px] text-amber-400 font-sans font-semibold">Vận tốc dài ṗₑ (mm/s)</div>
+                <div id="velLinearOut" class="text-slate-200">[0.0, 0.0, 0.0]</div>
+              </div>
+              <div class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2 space-y-1">
+                <div class="text-[10px] text-emerald-400 font-sans font-semibold">Vận tốc góc ωₑ (rad/s)</div>
+                <div id="velAngularOut" class="text-slate-200">[0.00, 0.00, 0.00]</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Phân tích Điểm kỳ dị</h3>
+              <span id="jacRankBadge" class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 mono font-semibold">Hạng Jₚ = 3</span>
+            </div>
+            <div id="singularityDetailBox" class="rounded-lg p-2.5 text-xs bg-slate-900/80 border border-slate-700 text-slate-300 leading-relaxed">
+              det(Jₚ) ≠ 0 — Robot không ở điểm kỳ dị.
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <button id="btnSingBoundary" class="py-2 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-medium transition">
+                Kỳ dị khuỷu (θ₃ = 0°)
+              </button>
+              <button id="btnSingInternal" class="py-2 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-medium transition">
+                Kỳ dị trục S (ρ = 0)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: VIRTUAL CLASSROOM & QUIZ -->
+        <div id="tab-class" class="tab-panel hidden space-y-4">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="book-open" class="w-4 h-4 text-sky-400"></i>
+              Bài giảng tương tác (Bấm để thực hành trên mô hình 3D)
+            </h2>
+            <div class="space-y-2 text-xs">
+              <button data-lesson="1" class="lesson-btn w-full text-left p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 transition space-y-1">
+                <div class="font-semibold text-sky-300 flex items-center justify-between">
+                  <span>Bài 1: Cấu trúc Articulated Arm &amp; Hệ trục {0}–{3}</span>
+                  <span class="text-[10px] bg-sky-500/20 px-1.5 py-0.5 rounded">Chạy thử</span>
+                </div>
+                <p class="text-slate-400">Quan sát trục Z₀ thẳng đứng tại đế (θ₁) và hai trục vai Z₁, khuỷu Z₂ song song nằm ngang.</p>
+              </button>
+              <button data-lesson="2" class="lesson-btn w-full text-left p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 transition space-y-1">
+                <div class="font-semibold text-sky-300 flex items-center justify-between">
+                  <span>Bài 2: Từ Datasheet Yaskawa GP7 đến bảng D-H</span>
+                  <span class="text-[10px] bg-sky-500/20 px-1.5 py-0.5 rounded">Mở bảng DH</span>
+                </div>
+                <p class="text-slate-400">Xem cách quy đổi d₁=330 mm, a₁=40 mm, a₂=445 mm, a₃=441.81 mm thành ma trận T₀³.</p>
+              </button>
+              <button data-lesson="3" class="lesson-btn w-full text-left p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 transition space-y-1">
+                <div class="font-semibold text-amber-300 flex items-center justify-between">
+                  <span>Bài 3: Hiện tượng Điểm kỳ dị (Singularity)</span>
+                  <span class="text-[10px] bg-amber-500/20 px-1.5 py-0.5 rounded">Xem kỳ dị</span>
+                </div>
+                <p class="text-slate-400">Đưa cánh tay về θ₃ = 0° để quan sát det(Jₚ) → 0 và mất bậc tự do bán kính.</p>
+              </button>
+              <button data-lesson="4" class="lesson-btn w-full text-left p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 transition space-y-1">
+                <div class="font-semibold text-emerald-300 flex items-center justify-between">
+                  <span>Bài 4: Quỹ đạo Hình thang (Trapezoidal)</span>
+                  <span class="text-[10px] bg-emerald-500/20 px-1.5 py-0.5 rounded">Chạy quỹ đạo</span>
+                </div>
+                <p class="text-slate-400">Chạy quỹ đạo đoạn thẳng [450,-260,300] → [650,260,520] và xem 4 đồ thị vận tốc/sai số.</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+                Kiểm tra nhanh kiến thức
+              </h3>
+              <span id="quizScore" class="text-xs mono text-emerald-400 font-semibold">Điểm: 0/3</span>
+            </div>
+            <div id="quizContainer" class="space-y-3 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- TAB 7: CONVEYOR & VACUUM SUCTION SYSTEM -->
+        <div id="tab-ind" class="tab-panel hidden space-y-3">
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                <i data-lucide="package" class="w-4 h-4 text-sky-400"></i>
+                Trạm Băng tải &amp; Tay hút
+              </h2>
+              <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+                <input id="cvShow" type="checkbox" class="accent-sky-400 w-3.5 h-3.5" />
+                <span>Hiện trạm</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <button id="cvRun" class="col-span-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 px-3 rounded-lg transition flex items-center justify-center gap-1.5">
+                <i data-lucide="play" class="w-3.5 h-3.5"></i> Chạy băng tải
+              </button>
+              <button id="cvReset" class="bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 font-semibold py-2 px-2 rounded-lg transition">
+                ↺ Làm lại
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between text-xs bg-slate-900/80 border border-slate-700 rounded-lg px-2.5 py-1.5">
+              <span class="text-slate-400">Trạng thái:</span>
+              <span id="cvPhase" class="font-semibold text-sky-400 mono">Chờ vật</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center mono text-xs">
+              <div class="bg-slate-900 border border-slate-700/80 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400 font-sans">Đã hút</div>
+                <div id="cvPicked" class="text-sm font-bold text-emerald-400">0</div>
+              </div>
+              <div class="bg-slate-900 border border-slate-700/80 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400 font-sans">Bỏ lỡ</div>
+                <div id="cvMissed" class="text-sm font-bold text-amber-400">0</div>
+              </div>
+              <div class="bg-slate-900 border border-slate-700/80 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400 font-sans">Lỗi hút</div>
+                <div id="cvFailed" class="text-sm font-bold text-rose-400">0</div>
+              </div>
+            </div>
+
+            <div id="cvSorted" class="text-[11px] text-slate-300 bg-slate-900/60 border border-slate-700/60 rounded-lg px-2.5 py-1.5 mono text-center"></div>
+            <div class="text-[11px] text-slate-400 space-y-0.5 mono">
+              <div>Đầu hút (TCP): <span id="cvTcp" class="text-slate-200"></span></div>
+              <div>Góc trục B tự cân bằng: <span id="cvB" class="text-sky-300"></span></div>
+            </div>
+          </div>
+
+          <!-- Khí nén & Tín hiệu I/O -->
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-sky-400">Khí nén &amp; Tín hiệu I/O</h3>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div id="ioSensor" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block shrink-0"></span>DI1 Cảm biến vật
+              </div>
+              <div id="ioVac" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block shrink-0"></span>DI2 Đủ chân không
+              </div>
+              <div id="ioValve" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block shrink-0"></span>DO1 Van hút
+              </div>
+              <div id="ioBlow" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block shrink-0"></span>DO2 Van thổi nhả
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-400">Áp suất chân không</span>
+                <span id="cvPress" class="mono font-semibold text-emerald-400">0.0 kPa</span>
+              </div>
+              <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                <div id="cvBar" class="h-full bg-emerald-400 transition-all duration-75" style="width:0%"></div>
+              </div>
+            </div>
+            <div id="cvForce" class="text-[11px] leading-relaxed bg-slate-900/90 border border-slate-700/80 rounded-lg p-2.5 text-slate-300"></div>
+          </div>
+
+          <!-- Thông số băng tải & tay hút -->
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5 text-xs">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-sky-400">Thông số Băng tải &amp; Giác hút</h3>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Tốc độ băng tải</span><span class="mono text-sky-400"><b id="o_belt">100</b> mm/s</span></div>
+              <input type="range" data-cfg="belt" min="40" max="300" step="10" value="100" class="w-full" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Chu kỳ cấp vật</span><span class="mono text-sky-400"><b id="o_interval">5.0</b> s</span></div>
+              <input type="range" data-cfg="interval" min="1.5" max="8" step="0.5" value="5" class="w-full" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Tốc độ đầu hút</span><span class="mono text-sky-400"><b id="o_vmax">1100</b> mm/s</span></div>
+              <input type="range" data-cfg="vmax" min="300" max="1500" step="50" value="1100" class="w-full" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Khối lượng vật</span><span class="mono text-sky-400"><b id="o_mass">0.8</b> kg</span></div>
+              <input type="range" data-cfg="mass" min="0.1" max="7" step="0.1" value="0.8" class="w-full" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Đường kính giác hút</span><span class="mono text-sky-400"><b id="o_cupD">40</b> mm</span></div>
+              <input type="range" data-cfg="cupD" min="20" max="60" step="5" value="40" class="w-full" />
+            </label>
+            <label class="block space-y-1">
+              <div class="flex justify-between text-slate-300"><span>Mức chân không</span><span class="mono text-sky-400"><b id="o_vac">60</b> kPa</span></div>
+              <input type="range" data-cfg="vac" min="20" max="85" step="5" value="60" class="w-full" />
+            </label>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label class="block space-y-1">
+                <span class="text-slate-300">Số giác hút</span>
+                <select data-cfg="cups" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
+                  <option value="1">1 giác hút</option>
+                  <option value="2">2 giác hút</option>
+                  <option value="4">4 giác hút</option>
+                </select>
+              </label>
+              <label class="block space-y-1">
+                <div class="flex justify-between text-slate-300"><span>Tốc độ mô phỏng</span><b id="cvSpeedOut" class="mono text-sky-400">1.00×</b></div>
+                <input type="range" id="cvSpeed" min="0.25" max="2" step="0.25" value="1" class="w-full mt-1.5" />
+              </label>
+            </div>
+          </div>
+
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3 space-y-1.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Nhật ký hoạt động</h3>
+            <div id="cvLog" class="mono text-[11px] text-slate-300 space-y-0.5 min-h-[84px]"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. STATE & YASKAWA GP7 PARAMETERS
+    // =========================================================================
+    const DEG2RAD = Math.PI / 180;
+    const RAD2DEG = 180 / Math.PI;
+    const U_OFFSET_DEG = 90 - Math.atan2(40, 440) * RAD2DEG; // 84.805571 deg
+    const FLANGE_OFFSET = 80.0;
+
+    const state = {
+      d1: 330,
+      a1: 40,
+      a2: 445,
+      a3: Math.sqrt(440 * 440 + 40 * 40), // 441.8144 mm
+      t1: 0,
+      t2: 90,
+      t3: -U_OFFSET_DEG,
+      fkCoordSys: 'yaskawa', // 'yaskawa' | 'dh'
+      showFrames: true,
+      showRF: [true, true, true, true],
+      showCoordBox: true,
+      showWorkspace: false,
+      showTrail: true,
+      elbowUp: true,
+      autoDemo: false,
+      animTarget: null,
+      trailPoints: []
+    };
+
+    function dhToYaskawaDeg(t1, t2, t3) {
+      return [t1, 90 - t2, t3 + U_OFFSET_DEG];
+    }
+    function yaskawaToDhDeg(S, L, U) {
+      return [S, 90 - L, U - U_OFFSET_DEG];
+    }
+
+    // =========================================================================
+    // 2. KINEMATICS & JACOBIAN ENGINE
+    // =========================================================================
+    function dhMatrix(thetaDeg, d, a, alphaDeg) {
+      const th = thetaDeg * DEG2RAD, al = alphaDeg * DEG2RAD;
+      const ct = Math.cos(th), st = Math.sin(th);
+      const ca = Math.cos(al), sa = Math.sin(al);
+      return [
+        [ct, -st * ca,  st * sa, a * ct],
+        [st,  ct * ca, -ct * sa, a * st],
+        [0,   sa,       ca,      d],
+        [0,   0,        0,       1]
+      ];
+    }
+
+    function matMul(A, B) {
+      const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      for (let i = 0; i < 4; i++)
+        for (let j = 0; j < 4; j++)
+          for (let k = 0; k < 4; k++) C[i][j] += A[i][k] * B[k][j];
+      return C;
+    }
+
+    function computeFK(t1 = state.t1, t2 = state.t2, t3 = state.t3) {
+      const T01 = dhMatrix(t1, state.d1, state.a1, 90);
+      const T12 = dhMatrix(t2, 0, state.a2, 0);
+      const T23 = dhMatrix(t3, 0, state.a3, 0);
+      const T02 = matMul(T01, T12);
+      const T03 = matMul(T02, T23);
+      return { T01, T12, T23, T02, T03 };
+    }
+
+    function solveIK(x, y, z, elbowUp) {
+      const { d1, a1, a2, a3 } = state;
+      const rxy = Math.hypot(x, y);
+      const t1 = rxy > 1e-4 ? Math.atan2(y, x) * RAD2DEG : 0;
+      const wr = rxy - a1;
+      const wz = z - d1;
+      const distSq = wr * wr + wz * wz;
+      const denom = 2 * a2 * a3;
+      if (denom < 1e-6) return { valid: false, reason: 'Chiều dài khâu không hợp lệ.' };
+
+      const D = (distSq - a2 * a2 - a3 * a3) / denom;
+      if (Math.abs(D) > 1.0001) {
+        const dist = Math.sqrt(distSq);
+        return {
+          valid: false,
+          reason: dist > a2 + a3
+            ? `Ngoài tầm với tối đa (${dist.toFixed(1)} mm > ${(a2 + a3).toFixed(1)} mm).`
+            : `Trong vùng chết gần tâm (${dist.toFixed(1)} mm < ${Math.abs(a2 - a3).toFixed(1)} mm).`
+        };
+      }
+      const clampedD = Math.max(-1, Math.min(1, D));
+      const t3Rad = (elbowUp ? -1 : 1) * Math.acos(clampedD);
+      const t2Rad = Math.atan2(wz, wr) - Math.atan2(a3 * Math.sin(t3Rad), a2 + a3 * Math.cos(t3Rad));
+      const t2Deg = t2Rad * RAD2DEG;
+      const t3Deg = t3Rad * RAD2DEG;
+      const [S, L, U] = dhToYaskawaDeg(t1, t2Deg, t3Deg);
+      const inLimits = S >= -170.01 && S <= 170.01 && L >= -65.01 && L <= 145.01 && U >= -70.01 && U <= 190.01;
+      return {
+        valid: inLimits,
+        t1, t2: t2Deg, t3: t3Deg,
+        reason: inLimits ? 'Hợp lệ' : 'Vượt giới hạn góc khớp Yaskawa GP7 (S/L/U).'
+      };
+    }
+
+    function cross3(a, b) {
+      return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    }
+    function det3(m) {
+      return m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])
+           - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
+           + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+    }
+    function condNumber3x3(M) {
+      const A = [[0,0,0],[0,0,0],[0,0,0]];
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 3; j++)
+          for (let k = 0; k < 3; k++) A[i][j] += M[k][i] * M[k][j];
+      for (let iter = 0; iter < 25; iter++) {
+        let p = 0, q = 1, maxVal = Math.abs(A[0][1]);
+        if (Math.abs(A[0][2]) > maxVal) { p = 0; q = 2; maxVal = Math.abs(A[0][2]); }
+        if (Math.abs(A[1][2]) > maxVal) { p = 1; q = 2; maxVal = Math.abs(A[1][2]); }
+        if (maxVal < 1e-12) break;
+        const app = A[p][p], aqq = A[q][q], apq = A[p][q];
+        const tau = (aqq - app) / (2 * apq);
+        const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+        const c = 1 / Math.sqrt(1 + t * t), s = t * c;
+        A[p][p] = app - t * apq; A[q][q] = aqq + t * apq; A[p][q] = A[q][p] = 0;
+        const r = 3 - p - q, arp = A[r][p], arq = A[r][q];
+        A[r][p] = A[p][r] = c * arp - s * arq;
+        A[r][q] = A[q][r] = s * arp + c * arq;
+      }
+      const eig = [Math.max(0, A[0][0]), Math.max(0, A[1][1]), Math.max(0, A[2][2])].sort((a,b) => a - b);
+      return eig[0] < 1e-12 ? Infinity : Math.sqrt(eig[2] / eig[0]);
+    }
+
+    // =========================================================================
+    // 3. TRAJECTORY PLANNING (TRAPEZOIDAL & PICK-AND-PLACE)
+    // =========================================================================
+    function buildLinearSegment(P0, P1, vmax, amax, dt = 0.015) {
+      const dx = P1[0]-P0[0], dy = P1[1]-P0[1], dz = P1[2]-P0[2];
+      const L = Math.hypot(dx, dy, dz);
+      if (L < 1e-6) return { t: [0], s: [0], v: [0], a: [0], pos: [P0], L: 0, t3: 0 };
+      let t1, t2, t3, vPeak;
+      if (vmax * vmax / amax >= L) {
+        vPeak = Math.sqrt(L * amax); t1 = vPeak / amax; t2 = t1; t3 = 2 * t1;
+      } else {
+        vPeak = vmax; t1 = vmax / amax; t2 = L / vmax; t3 = t1 + t2;
+      }
+      const tArr = [], sArr = [], vArr = [], aArr = [], posArr = [];
+      const nSteps = Math.max(2, Math.ceil(t3 / dt));
+      for (let i = 0; i <= nSteps; i++) {
+        const t = Math.min(t3, i * (t3 / nSteps));
+        let s, v, a;
+        if (t <= t1) { a = amax; v = amax * t; s = 0.5 * amax * t * t; }
+        else if (t <= t2) { a = 0; v = vPeak; s = 0.5 * amax * t1 * t1 + vPeak * (t - t1); }
+        else {
+          const td = t - t2; a = -amax; v = Math.max(0, vPeak - amax * td);
+          s = 0.5 * amax * t1 * t1 + vPeak * (t2 - t1) + vPeak * td - 0.5 * amax * td * td;
+        }
+        s = Math.min(L, s);
+        const ratio = s / L;
+        tArr.push(t); sArr.push(s); vArr.push(v); aArr.push(a);
+        posArr.push([P0[0] + ratio * dx, P0[1] + ratio * dy, P0[2] + ratio * dz]);
+      }
+      return { t: tArr, s: sArr, v: vArr, a: aArr, pos: posArr, L, t3 };
+    }
+
+    function planTrajectory(mode, P0, P1, vmax, amax, cfg) {
+      let segs = [];
+      if (mode === 'linear') {
+        segs = [buildLinearSegment(P0, P1, vmax, amax)];
+      } else {
+        const zSafe = Math.min(920, Math.max(P0[2], P1[2]) + 160);
+        const P0_up = [P0[0], P0[1], zSafe], P1_up = [P1[0], P1[1], zSafe];
+        segs = [
+          buildLinearSegment(P0, P0_up, vmax, amax),
+          buildLinearSegment(P0_up, P1_up, vmax, amax),
+          buildLinearSegment(P1_up, P1, vmax, amax)
+        ];
+      }
+      const t = [], s = [], v = [], a = [], pos = [], q = [], qdot = [], err = [];
+      let tOff = 0, sOff = 0;
+      for (const seg of segs) {
+        for (let i = 0; i < seg.t.length; i++) {
+          if (t.length > 0 && i === 0) continue;
+          t.push(tOff + seg.t[i]); s.push(sOff + seg.s[i]);
+          v.push(seg.v[i]); a.push(seg.a[i]); pos.push(seg.pos[i]);
+        }
+        tOff += seg.t3; sOff += seg.L;
+      }
+      let allValid = true;
+      for (let i = 0; i < pos.length; i++) {
+        const ik = solveIK(pos[i][0], pos[i][1], pos[i][2], cfg === 'elbow_up');
+        if (!ik.valid) allValid = false;
+        q.push([ik.t1, ik.t2, ik.t3]);
+        const { T03 } = computeFK(ik.t1, ik.t2, ik.t3);
+        err.push(Math.hypot(T03[0][3] - pos[i][0], T03[1][3] - pos[i][1], T03[2][3] - pos[i][2]));
+      }
+      for (let i = 0; i < q.length; i++) {
+        if (i === 0) {
+          const dt0 = Math.max(1e-5, t[1] - t[0]);
+          qdot.push([(q[1][0]-q[0][0])/dt0, (q[1][1]-q[0][1])/dt0, (q[1][2]-q[0][2])/dt0]);
+        } else if (i === q.length - 1) {
+          const dtN = Math.max(1e-5, t[i] - t[i-1]);
+          qdot.push([(q[i][0]-q[i-1][0])/dtN, (q[i][1]-q[i-1][1])/dtN, (q[i][2]-q[i-1][2])/dtN]);
+        } else {
+          const dt2 = Math.max(1e-5, t[i+1] - t[i-1]);
+          qdot.push([(q[i+1][0]-q[i-1][0])/dt2, (q[i+1][1]-q[i-1][1])/dt2, (q[i+1][2]-q[i-1][2])/dt2]);
+        }
+      }
+      return { t, s, v, a, pos, q, qdot, err, allValid, totalLen: sOff, totalTime: tOff };
+    }
+
+    // =========================================================================
+    // 4. THREE.JS 3D SCENE (YASKAWA GP7 + COORD CAGE + RF0..RF3)
+    // =========================================================================
+    const container = document.getElementById('viewport3d');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090f1d);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 10, 8000);
+    const camState = { theta: 0.75, phi: 1.05, radius: 1950, target: new THREE.Vector3(0, 480, 0) };
+
+    function updateCameraPosition() {
+      const sinPhi = Math.sin(camState.phi);
+      camera.position.set(
+        camState.target.x + camState.radius * sinPhi * Math.cos(camState.theta),
+        camState.target.y + camState.radius * Math.cos(camState.phi),
+        camState.target.z + camState.radius * sinPhi * Math.sin(camState.theta)
+      );
+      camera.lookAt(camState.target);
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.58));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    dirLight.position.set(900, 1600, 1100);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+    fillLight.position.set(-900, 500, -800);
+    scene.add(fillLight);
+
+    scene.add(new THREE.GridHelper(2400, 24, 0x334155, 0x1e293b));
+    const floorMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(1250, 64),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9, metalness: 0.1 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = -1;
+    scene.add(floorMesh);
+
+    const matYaskawaBlue = new THREE.MeshStandardMaterial({ color: 0x005bac, roughness: 0.35, metalness: 0.4 });
+    const matDarkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+    const matSilver = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.8 });
+    const matAccent = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.5 });
+
+    function r2tVec(x, y, z) { return new THREE.Vector3(x, z, -y); }
+
+    function makeTextSprite(text, color = '#94a3b8', fontSize = 28, scale = 95) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.font = `700 ${fontSize}px JetBrains Mono, monospace`;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 32);
+      const tex = new THREE.CanvasTexture(canvas);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sp.scale.set(scale, scale * 0.25, 1);
+      return sp;
+    }
+
+    // 3D Coordinate Cage
+    const coordBoxGroup = new THREE.Group();
+    function buildCoordBox() {
+      const xMin = -900, xMax = 900, yMin = -900, yMax = 900, zMin = -300, zMax = 1200;
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.65 });
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.9 });
+      const addLine = (p1, p2, mat = lineMat) => {
+        coordBoxGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([r2tVec(...p1), r2tVec(...p2)]), mat));
+      };
+      addLine([xMin, yMin, zMin], [xMax, yMin, zMin], borderMat);
+      addLine([xMin, yMax, zMin], [xMax, yMax, zMin], borderMat);
+      addLine([xMin, yMin, zMin], [xMin, yMax, zMin], borderMat);
+      addLine([xMax, yMin, zMin], [xMax, yMax, zMin], borderMat);
+      addLine([xMin, yMax, zMin], [xMin, yMax, zMax], borderMat);
+      addLine([xMax, yMax, zMin], [xMax, yMax, zMax], borderMat);
+      addLine([xMin, yMin, zMin], [xMin, yMin, zMax], borderMat);
+      addLine([xMin, yMax, zMax], [xMax, yMax, zMax], borderMat);
+      addLine([xMin, yMin, zMax], [xMin, yMax, zMax], borderMat);
+
+      for (let v = -900; v <= 900; v += 300) {
+        addLine([v, yMin, zMin], [v, yMax, zMin]);
+        addLine([v, yMax, zMin], [v, yMax, zMax]);
+        addLine([xMin, v, zMin], [xMax, v, zMin]);
+        addLine([xMin, v, zMin], [xMin, v, zMax]);
+        const lx = makeTextSprite(String(v), '#94a3b8', 24, 90); lx.position.copy(r2tVec(v, yMin - 85, zMin)); coordBoxGroup.add(lx);
+        const ly = makeTextSprite(String(v), '#94a3b8', 24, 90); ly.position.copy(r2tVec(xMax + 95, v, zMin)); coordBoxGroup.add(ly);
+      }
+      for (let z = -300; z <= 1200; z += 300) {
+        addLine([xMin, yMin, z], [xMin, yMax, z]);
+        addLine([xMin, yMax, z], [xMax, yMax, z]);
+        const lz = makeTextSprite(String(z), '#94a3b8', 24, 90); lz.position.copy(r2tVec(xMin - 95, yMin, z)); coordBoxGroup.add(lz);
+      }
+      const tx = makeTextSprite('X (mm)', '#f43f5e', 30, 130); tx.position.copy(r2tVec(0, yMin - 180, zMin));
+      const ty = makeTextSprite('Y (mm)', '#10b981', 30, 130); ty.position.copy(r2tVec(xMax + 190, 0, zMin));
+      const tz = makeTextSprite('Z (mm)', '#38bdf8', 30, 130); tz.position.copy(r2tVec(xMin - 170, yMin, 450));
+      coordBoxGroup.add(tx, ty, tz);
+    }
+    buildCoordBox();
+    scene.add(coordBoxGroup);
+
+    function createFrameHelper(size = 145, label = '') {
+      const g = new THREE.Group();
+      g.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0,0,0), size, 0xf43f5e, 26, 13));
+      g.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0,0,0), size, 0x10b981, 26, 13));
+      g.add(new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0,0,0), size, 0x0ea5e9, 26, 13));
+      if (label) {
+        const sp = makeTextSprite(label, '#f8fafc', 28, 95);
+        sp.position.set(22, 26, 0);
+        g.add(sp);
+      }
+      return g;
+    }
+
+    function applyDHMatrixToObject(obj, T) {
+      const rx = new THREE.Vector3(T[0][0], T[2][0], -T[1][0]);
+      const ry = new THREE.Vector3(T[0][1], T[2][1], -T[1][1]);
+      const rz = new THREE.Vector3(T[0][2], T[2][2], -T[1][2]);
+      const pos = new THREE.Vector3(T[0][3], T[2][3], -T[1][3]);
+      obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rx, rz, ry.clone().negate()));
+      obj.position.copy(pos);
+    }
+
+    const robotGroup = new THREE.Group();
+    scene.add(robotGroup);
+    const frame0 = createFrameHelper(175, 'RF0');
+    const frame1 = createFrameHelper(145, 'RF1');
+    const frame2 = createFrameHelper(145, 'RF2');
+    const frame3 = createFrameHelper(145, 'RF3');
+    scene.add(frame0, frame1, frame2, frame3);
+
+    let link1MeshGroup, link2MeshGroup, link3MeshGroup, suctionHeadGroup, suctionCupMeshes = [], suctionCupMat;
+    const workcellGroup = new THREE.Group();
+    scene.add(workcellGroup);
+    let beltSlatGroup, sensorBeamMat, workcellItemsGroup;
+    const workspaceGroup = new THREE.Group();
+    scene.add(workspaceGroup);
+
+    const MAX_TRAIL = 350;
+    const trailGeo = new THREE.BufferGeometry();
+    const trailPositions = new Float32Array(MAX_TRAIL * 3);
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    const trailLine = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.9 }));
+    scene.add(trailLine);
+
+    const targetMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(18, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true })
+    );
+    targetMarker.visible = false;
+    scene.add(targetMarker);
+
+    const velArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0,0,0), 100, 0xf59e0b, 26, 14);
+    velArrow.visible = false;
+    scene.add(velArrow);
+
+    function buildRobotMeshes() {
+      while (robotGroup.children.length) robotGroup.remove(robotGroup.children[0]);
+      const { d1, a1, a2, a3 } = state;
+
+      const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(135, 150, 45, 32), matDarkMetal);
+      basePlate.position.y = 22.5;
+      robotGroup.add(basePlate);
+      const baseCol = new THREE.Mesh(new THREE.CylinderGeometry(95, 115, Math.max(60, d1 - 110), 28), matYaskawaBlue);
+      baseCol.position.y = 45 + Math.max(60, d1 - 110) / 2;
+      robotGroup.add(baseCol);
+
+      link1MeshGroup = new THREE.Group();
+      const turretHead = new THREE.Mesh(new THREE.CylinderGeometry(82, 88, 95, 28), matYaskawaBlue);
+      turretHead.position.set(0, d1 - 35, 0);
+      link1MeshGroup.add(turretHead);
+      if (a1 > 0) {
+        const offsetArm = new THREE.Mesh(new THREE.BoxGeometry(a1 + 40, 80, 90), matYaskawaBlue);
+        offsetArm.position.set(a1 / 2, d1, 0);
+        link1MeshGroup.add(offsetArm);
+      }
+      const joint2Cyl = new THREE.Mesh(new THREE.CylinderGeometry(58, 58, 130, 28), matDarkMetal);
+      joint2Cyl.rotation.x = Math.PI / 2;
+      joint2Cyl.position.set(a1, d1, 0);
+      link1MeshGroup.add(joint2Cyl);
+      robotGroup.add(link1MeshGroup);
+
+      link2MeshGroup = new THREE.Group();
+      const arm2 = new THREE.Mesh(new THREE.BoxGeometry(a2, 74, 78), matYaskawaBlue);
+      arm2.position.set(a2 / 2, 0, 0);
+      link2MeshGroup.add(arm2);
+      const joint3Cyl = new THREE.Mesh(new THREE.CylinderGeometry(48, 48, 112, 26), matDarkMetal);
+      joint3Cyl.rotation.x = Math.PI / 2;
+      joint3Cyl.position.set(a2, 0, 0);
+      link2MeshGroup.add(joint3Cyl);
+      robotGroup.add(link2MeshGroup);
+
+      link3MeshGroup = new THREE.Group();
+      const arm3 = new THREE.Mesh(new THREE.CylinderGeometry(36, 44, a3 - 30, 24), matYaskawaBlue);
+      arm3.rotation.z = -Math.PI / 2;
+      arm3.position.set((a3 - 30) / 2, 0, 0);
+      link3MeshGroup.add(arm3);
+      const wristHub = new THREE.Mesh(new THREE.SphereGeometry(38, 22, 22), matSilver);
+      wristHub.position.set(a3, 0, 0);
+      link3MeshGroup.add(wristHub);
+
+
+      // Vacuum Suction Cup Head (Tay hút chân không) mounted with auto-leveling B-axis
+      suctionHeadGroup = new THREE.Group();
+      robotGroup.add(suctionHeadGroup);
+      buildSuctionHead();
+
+      robotGroup.add(link3MeshGroup);
+
+      buildWorkspaceEnvelope();
+    }
+
+    function buildWorkspaceEnvelope() {
+      while (workspaceGroup.children.length) workspaceGroup.remove(workspaceGroup.children[0]);
+      const { d1, a1, a2, a3 } = state;
+      const rMax = a2 + a3;
+      const shell = new THREE.Mesh(
+        new THREE.SphereGeometry(rMax, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.78),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.14 })
+      );
+      shell.position.set(0, d1, 0);
+      workspaceGroup.add(shell);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(10, a1 + Math.abs(a2 - a3)), a1 + rMax, 48),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.1 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 2;
+      workspaceGroup.add(ring);
+      workspaceGroup.visible = state.showWorkspace;
+    }
+
+    // =========================================================================
+    // 5. SYNCHRONIZATION & UI RENDERING
+    // =========================================================================
+    let currentTraj = null, trajIdx = 0, trajPlaying = false, trajAnimId = null;
+    const charts = {};
+
+    function updateAll(pushTrail = true) {
+      const { T01, T12, T23, T02, T03 } = computeFK();
+
+      link1MeshGroup.rotation.y = state.t1 * DEG2RAD;
+      applyDHMatrixToObject(frame1, T01);
+      applyDHMatrixToObject(frame2, T02);
+      applyDHMatrixToObject(frame3, T03);
+
+      link2MeshGroup.position.set(T01[0][3], T01[2][3], -T01[1][3]);
+      link2MeshGroup.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(T02[0][0], T02[2][0], -T02[1][0]),
+        new THREE.Vector3(T02[0][1], T02[2][1], -T02[1][1]),
+        new THREE.Vector3(T02[0][2], T02[2][2], -T02[1][2])
+      ));
+
+      link3MeshGroup.position.set(T02[0][3], T02[2][3], -T02[1][3]);
+      link3MeshGroup.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(T03[0][0], T03[2][0], -T03[1][0]),
+        new THREE.Vector3(T03[0][1], T03[2][1], -T03[1][1]),
+        new THREE.Vector3(T03[0][2], T03[2][2], -T03[1][2])
+      ));
+
+      if (suctionHeadGroup) {
+        suctionHeadGroup.position.set(T03[0][3], T03[2][3], -T03[1][3]);
+        if (cellState.visible || cellState.running) {
+          // Auto-leveling B-axis: keep suction head pointing straight down (-Y in Three.js = -Z in Robot)
+          suctionHeadGroup.rotation.set(0, state.t1 * DEG2RAD, 0);
+        } else {
+          // Align with wrist flange (+X of T03 -> rotated down around Z by +90 deg so -Y aligns with +X)
+          suctionHeadGroup.quaternion.copy(link3MeshGroup.quaternion);
+          suctionHeadGroup.rotateZ(Math.PI / 2);
+        }
+      }
+
+      frame0.visible = state.showFrames && state.showRF[0];
+      frame1.visible = state.showFrames && state.showRF[1];
+      frame2.visible = state.showFrames && state.showRF[2];
+      frame3.visible = state.showFrames && state.showRF[3];
+      coordBoxGroup.visible = state.showCoordBox;
+
+      const r11 = T03[0][0], r21 = T03[1][0], r31 = T03[2][0], r32 = T03[2][1], r33 = T03[2][2];
+      const cPitch = Math.hypot(r32, r33);
+      const pitchDeg = Math.atan2(-r31, cPitch) * RAD2DEG;
+      let rollDeg = 0, yawDeg = 0;
+      if (cPitch > 1e-4) {
+        rollDeg = Math.atan2(r32, r33) * RAD2DEG;
+        yawDeg = Math.atan2(r21, r11) * RAD2DEG;
+      } else {
+        rollDeg = (r31 < 0 ? 1 : -1) * Math.atan2(T03[0][1], T03[1][1]) * RAD2DEG;
+      }
+      document.getElementById('eeRoll').textContent = rollDeg.toFixed(1) + '°';
+      document.getElementById('eePitch').textContent = pitchDeg.toFixed(1) + '°';
+      document.getElementById('eeYaw').textContent = yawDeg.toFixed(1) + '°';
+
+      const ex = T03[0][3], ey = T03[1][3], ez = T03[2][3];
+      const fx = ex + FLANGE_OFFSET * T03[0][0], fy = ey + FLANGE_OFFSET * T03[1][0], fz = ez + FLANGE_OFFSET * T03[2][0];
+      document.getElementById('eeX').textContent = ex.toFixed(1);
+      document.getElementById('eeY').textContent = ey.toFixed(1);
+      document.getElementById('eeZ').textContent = ez.toFixed(1);
+      document.getElementById('flangeReadout').textContent = `Flange: [${fx.toFixed(1)}, ${fy.toFixed(1)}, ${fz.toFixed(1)}] mm`;
+      const reach = Math.hypot(ex, ey);
+      document.getElementById('eeReach').textContent = reach.toFixed(1);
+      document.getElementById('maxReachLabel').textContent = (state.a1 + state.a2 + state.a3).toFixed(0);
+
+      const [S, L, U] = dhToYaskawaDeg(state.t1, state.t2, state.t3);
+      document.getElementById('topJointSummary').textContent = `S=${S.toFixed(1)}° L=${L.toFixed(1)}° U=${U.toFixed(1)}°`;
+
+      if (pushTrail && state.showTrail) {
+        const pt = r2tVec(ex, ey, ez);
+        const last = state.trailPoints[state.trailPoints.length - 1];
+        if (!last || last.distanceTo(pt) > 6) {
+          state.trailPoints.push(pt);
+          if (state.trailPoints.length > MAX_TRAIL) state.trailPoints.shift();
+          for (let i = 0; i < state.trailPoints.length; i++) {
+            trailPositions[i * 3] = state.trailPoints[i].x;
+            trailPositions[i * 3 + 1] = state.trailPoints[i].y;
+            trailPositions[i * 3 + 2] = state.trailPoints[i].z;
+          }
+          trailGeo.setDrawRange(0, state.trailPoints.length);
+          trailGeo.attributes.position.needsUpdate = true;
+        }
+      }
+      trailLine.visible = state.showTrail;
+
+      // Sync Sliders
+      const isYask = state.fkCoordSys === 'yaskawa';
+      const disp = isYask ? [S, L, U] : [state.t1, state.t2, state.t3];
+      document.getElementById('sliderT1').value = disp[0];
+      document.getElementById('numT1').value = disp[0].toFixed(1);
+      document.getElementById('sliderT2').value = disp[1];
+      document.getElementById('numT2').value = disp[1].toFixed(1);
+      document.getElementById('sliderT3').value = disp[2];
+      document.getElementById('numT3').value = disp[2].toFixed(1);
+      document.getElementById('subJ2').textContent = isYask ? `D-H θ₂ = ${state.t2.toFixed(1)}°` : `GP7 L = ${L.toFixed(1)}°`;
+      document.getElementById('subJ3').textContent = isYask ? `D-H θ₃ = ${state.t3.toFixed(1)}°` : `GP7 U = ${U.toFixed(1)}°`;
+
+      renderDHTable();
+      renderMatrix({ T01, T12, T23, T03 });
+      renderJacobian({ T01, T02, T03 });
+    }
+
+    function updateFKCoordRanges() {
+      const isYask = state.fkCoordSys === 'yaskawa';
+      const lims = isYask
+        ? [[-170, 170], [-65, 145], [-70, 190]]
+        : [[-170, 170], [-55, 155], [-70 - U_OFFSET_DEG, 190 - U_OFFSET_DEG]];
+      const labels = isYask
+        ? ['Trục S (θ₁ / Đế xoay)', 'Trục L (Cánh tay dưới)', 'Trục U (Cánh tay trên)']
+        : ['Khớp 1 — θ₁ (D-H)', 'Khớp 2 — θ₂ (D-H)', 'Khớp 3 — θ₃ (D-H)'];
+      for (let i = 0; i < 3; i++) {
+        document.getElementById(`lblJ${i+1}`).textContent = labels[i];
+        document.getElementById(`minJ${i+1}`).textContent = lims[i][0].toFixed(0) + '°';
+        document.getElementById(`maxJ${i+1}`).textContent = lims[i][1].toFixed(0) + '°';
+        const sl = document.getElementById(`sliderT${i+1}`);
+        const nm = document.getElementById(`numT${i+1}`);
+        sl.min = lims[i][0]; sl.max = lims[i][1];
+        nm.min = lims[i][0]; nm.max = lims[i][1];
+      }
+      updateAll(false);
+    }
+
+    function renderDHTable() {
+      const rows = [
+        { i: 1, th: state.t1.toFixed(2), d: state.d1, a: state.a1, al: '+90' },
+        { i: 2, th: state.t2.toFixed(2), d: 0, a: state.a2, al: '0' },
+        { i: 3, th: state.t3.toFixed(2), d: 0, a: state.a3.toFixed(2), al: '0' }
+      ];
+      document.getElementById('dhTableBody').innerHTML = rows.map(r => `
+        <tr>
+          <td class="py-2 font-semibold text-slate-400">${r.i}</td>
+          <td class="py-2 text-sky-400 font-semibold">${r.th}°</td>
+          <td class="py-2">${r.d}</td>
+          <td class="py-2">${r.a}</td>
+          <td class="py-2">${r.al}°</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderMatrix(mats) {
+      const M = mats[document.getElementById('matrixSelect').value];
+      const cells = [];
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          const isPos = c === 3 && r < 3;
+          cells.push(`<div class="py-1 px-1 rounded ${isPos ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-300'}">${isPos ? M[r][c].toFixed(1) : M[r][c].toFixed(4)}</div>`);
+        }
+      }
+      document.getElementById('matrixDisplay').innerHTML = cells.join('');
+    }
+
+    function renderJacobian({ T01, T02, T03 }) {
+      const p0 = [0,0,0], z0 = [0,0,1];
+      const p1 = [T01[0][3], T01[1][3], T01[2][3]], z1 = [T01[0][2], T01[1][2], T01[2][2]];
+      const p2 = [T02[0][3], T02[1][3], T02[2][3]], z2 = [T02[0][2], T02[1][2], T02[2][2]];
+      const pE = [T03[0][3], T03[1][3], T03[2][3]];
+
+      const jp1 = cross3(z0, [pE[0]-p0[0], pE[1]-p0[1], pE[2]-p0[2]]);
+      const jp2 = cross3(z1, [pE[0]-p1[0], pE[1]-p1[1], pE[2]-p1[2]]);
+      const jp3 = cross3(z2, [pE[0]-p2[0], pE[1]-p2[1], pE[2]-p2[2]]);
+
+      const J = [
+        [jp1[0], jp2[0], jp3[0]],
+        [jp1[1], jp2[1], jp3[1]],
+        [jp1[2], jp2[2], jp3[2]],
+        [z0[0],  z1[0],  z2[0]],
+        [z0[1],  z1[1],  z2[1]],
+        [z0[2],  z1[2],  z2[2]]
+      ];
+      const cells = [];
+      for (let r = 0; r < 6; r++)
+        for (let c = 0; c < 3; c++)
+          cells.push(`<div class="py-1 px-1 rounded ${r < 3 ? 'text-sky-300 bg-sky-500/10' : 'text-emerald-300 bg-emerald-500/10'}">${r < 3 ? J[r][c].toFixed(1) : J[r][c].toFixed(3)}</div>`);
+      document.getElementById('jacobianMatrixDisplay').innerHTML = cells.join('');
+
+      const qd1 = parseFloat(document.getElementById('qDot1').value) || 0;
+      const qd2 = parseFloat(document.getElementById('qDot2').value) || 0;
+      const qd3 = parseFloat(document.getElementById('qDot3').value) || 0;
+      const vx = J[0][0]*qd1 + J[0][1]*qd2 + J[0][2]*qd3;
+      const vy = J[1][0]*qd1 + J[1][1]*qd2 + J[1][2]*qd3;
+      const vz = J[2][0]*qd1 + J[2][1]*qd2 + J[2][2]*qd3;
+      const wx = J[3][0]*qd1 + J[3][1]*qd2 + J[3][2]*qd3;
+      const wy = J[4][0]*qd1 + J[4][1]*qd2 + J[4][2]*qd3;
+      const wz = J[5][0]*qd1 + J[5][1]*qd2 + J[5][2]*qd3;
+      document.getElementById('velLinearOut').textContent = `[${vx.toFixed(1)}, ${vy.toFixed(1)}, ${vz.toFixed(1)}]`;
+      document.getElementById('velAngularOut').textContent = `[${wx.toFixed(2)}, ${wy.toFixed(2)}, ${wz.toFixed(2)}]`;
+
+      const vThree = r2tVec(vx, vy, vz);
+      const isJacTab = !document.getElementById('tab-jacobian').classList.contains('hidden');
+      if (isJacTab && vThree.length() > 1e-2) {
+        velArrow.visible = true;
+        velArrow.position.copy(r2tVec(pE[0], pE[1], pE[2]));
+        velArrow.setDirection(vThree.clone().normalize());
+        velArrow.setLength(Math.min(280, Math.max(45, vThree.length() * 0.45)), 24, 12);
+      } else {
+        velArrow.visible = false;
+      }
+
+      const Jp = [J[0], J[1], J[2]];
+      const detJp = det3(Jp);
+      const cond = condNumber3x3(Jp);
+      const reach = Math.hypot(pE[0], pE[1]);
+      const boundarySing = Math.abs(Math.sin(state.t3 * DEG2RAD)) < 0.04;
+      const internalSing = reach < 20;
+      const isSing = boundarySing || internalSing;
+
+      document.getElementById('singularityBadge').classList.toggle('hidden', !isSing);
+      const hBadge = document.getElementById('headerStatusBadge');
+      const rankBadge = document.getElementById('jacRankBadge');
+      const detailBox = document.getElementById('singularityDetailBox');
+
+      if (isSing) {
+        hBadge.className = 'px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-medium';
+        hBadge.textContent = '▲ Cảnh báo Kỳ dị';
+        rankBadge.textContent = 'Suy biến hạng!';
+        rankBadge.className = 'text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 mono font-semibold';
+        detailBox.className = 'rounded-lg p-2.5 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed';
+        const reasons = [];
+        if (boundarySing) reasons.push('Kỳ dị khuỷu tay (θ₃ ≈ 0°): mất tự do theo phương bán kính.');
+        if (internalSing) reasons.push('Kỳ dị trục S (ρ ≈ 0): cổ tay nằm trên trục Z₀.');
+        detailBox.innerHTML = `det(Jₚ) = <span class="mono font-bold">${detJp.toExponential(2)}</span> | Cond = <span class="mono font-bold">${Number.isFinite(cond) ? cond.toFixed(1) : '∞'}</span><br>` + reasons.join(' ');
+      } else {
+        hBadge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium';
+        hBadge.textContent = '● Hợp lệ';
+        rankBadge.textContent = 'Hạng Jₚ = 3';
+        rankBadge.className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 mono font-semibold';
+        detailBox.className = 'rounded-lg p-2.5 text-xs bg-slate-900/80 border border-slate-700 text-slate-300 leading-relaxed';
+        detailBox.innerHTML = `det(Jₚ) = <span class="mono text-emerald-300 font-bold">${detJp.toExponential(2)}</span> | Cond(Jₚ) = <span class="mono text-sky-300 font-bold">${cond.toFixed(2)}</span> — Đủ hạng, thao tác tốt.`;
+      }
+    }
+
+    // =========================================================================
+    // 6. CHART.JS PLOTS
+    // =========================================================================
+    function renderTrajectoryCharts(traj) {
+      const labels = traj.t.map(v => v.toFixed(2));
+      const commonOpts = {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        elements: { point: { radius: 0 } },
+        scales: {
+          x: { title: { display: true, text: 'Thời gian t (s)', color: '#94a3b8', font: { size: 10 } }, ticks: { color: '#94a3b8', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: '#1e293b' } },
+          y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } }
+        },
+        plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } } }
+      };
+      const mk = (id, datasets) => {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), { type: 'line', data: { labels, datasets }, options: commonOpts });
+      };
+      mk('chart-trapz', [
+        { label: 's (mm)', data: traj.s, borderColor: '#38bdf8', borderWidth: 2 },
+        { label: 'v (mm/s)', data: traj.v, borderColor: '#f43f5e', borderWidth: 2, borderDash: [6, 4] },
+        { label: 'a (mm/s²)', data: traj.a, borderColor: '#cbd5e1', borderWidth: 1.5, borderDash: [2, 2] }
+      ]);
+      mk('chart-q', [
+        { label: 'θ₁ (deg)', data: traj.q.map(r => r[0]), borderColor: '#f43f5e', borderWidth: 2 },
+        { label: 'θ₂ (deg)', data: traj.q.map(r => r[1]), borderColor: '#10b981', borderWidth: 2 },
+        { label: 'θ₃ (deg)', data: traj.q.map(r => r[2]), borderColor: '#38bdf8', borderWidth: 2 }
+      ]);
+      mk('chart-qdot', [
+        { label: 'dθ₁/dt', data: traj.qdot.map(r => r[0]), borderColor: '#f43f5e', borderWidth: 2 },
+        { label: 'dθ₂/dt', data: traj.qdot.map(r => r[1]), borderColor: '#10b981', borderWidth: 2 },
+        { label: 'dθ₃/dt', data: traj.qdot.map(r => r[2]), borderColor: '#38bdf8', borderWidth: 2 }
+      ]);
+      mk('chart-err', [
+        { label: 'Sai số (mm)', data: traj.err, borderColor: '#e879f9', borderWidth: 2 }
+      ]);
+    }
+
+    function stepTrajectory() {
+      if (!trajPlaying || !currentTraj) return;
+      if (trajIdx >= currentTraj.q.length) { trajPlaying = false; return; }
+      [state.t1, state.t2, state.t3] = currentTraj.q[trajIdx];
+      updateAll(true);
+      document.getElementById('trajScrubber').value = trajIdx;
+      document.getElementById('trajTimeLbl').textContent = `${currentTraj.t[trajIdx].toFixed(2)} / ${currentTraj.totalTime.toFixed(2)} s`;
+      trajIdx++;
+      trajAnimId = requestAnimationFrame(stepTrajectory);
+    }
+
+    function runTrajectorySimulation() {
+      if (trajAnimId) cancelAnimationFrame(trajAnimId);
+      state.autoDemo = false; state.animTarget = null;
+      const mode = document.getElementById('trajMode').value;
+      const P0 = [+document.getElementById('trSx').value, +document.getElementById('trSy').value, +document.getElementById('trSz').value];
+      const P1 = [+document.getElementById('trEx').value, +document.getElementById('trEy').value, +document.getElementById('trEz').value];
+      const vmax = Math.max(10, +document.getElementById('trVmax').value);
+      const amax = Math.max(10, +document.getElementById('trAmax').value);
+      const cfg = document.getElementById('trCfg').value;
+
+      currentTraj = planTrajectory(mode, P0, P1, vmax, amax, cfg);
+      renderTrajectoryCharts(currentTraj);
+      const maxErr = Math.max(...currentTraj.err);
+      document.getElementById('trajSummary').textContent =
+        `Độ dài: ${currentTraj.totalLen.toFixed(1)} mm | T=${currentTraj.totalTime.toFixed(2)} s | Sai số max: ${maxErr.toExponential(2)} mm | Hợp lệ: ${currentTraj.allValid ? 'Có' : 'Không!'}`;
+      const scrub = document.getElementById('trajScrubber');
+      scrub.max = Math.max(0, currentTraj.q.length - 1); scrub.value = 0;
+      state.trailPoints = []; trailGeo.setDrawRange(0, 0);
+      trajIdx = 0; trajPlaying = true;
+      stepTrajectory();
+    }
+
+    // =========================================================================
+    // 6B. CONVEYOR + VACUUM SUCTION CUP SYSTEM (BĂNG TẢI & TAY HÚT CHÂN KHÔNG)
+    // =========================================================================
+    const CELL = {
+      beltX: 600, beltW: 240, beltTop: 150, yIn: -950, yOut: 750, ySensor: -520,
+      winMin: -280, winMax: 260,
+      box: [90, 90, 60], stackX: [60, 180, 300], stackY: 560, palletTop: 40, maxStack: 3,
+      tool: 170, // Wrist center O3 -> suction cup contact face (80 mm flange + 90 mm suction head)
+      safeZ: 400, wait: [600, -150, 330],
+      colorsHex: [0xef4444, 0xf59e0b, 0x10b981],
+      names: ['Đỏ', 'Vàng', 'Xanh']
+    };
+    const wristOf = tcp => [tcp[0], tcp[1], tcp[2] + CELL.tool];
+    const bAngleDeg = (t1, t2, t3) => {
+      const qL = 90 - t2;
+      const qU = t3 + U_OFFSET_DEG;
+      return 90 - qL + qU;
+    };
+    const quintic = u => { u = Math.max(0, Math.min(1, u)); return u * u * u * (10 + u * (-15 + 6 * u)); };
+    function hermite(p0, v0, p1, T, t) {
+      const u = Math.max(0, Math.min(1, t / T)), d = p1 - p0, m = v0 * T;
+      return p0 + m * u + (10 * d - 6 * m) * u ** 3 + (-15 * d + 8 * m) * u ** 4 + (6 * d - 3 * m) * u ** 5;
+    }
+    const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+    class Conveyor {
+      constructor(rng = Math.random) {
+        this.rng = rng;
+        this.cfg = { belt: 100, interval: 5, vmax: 1100, mass: 0.8, cupD: 40, cups: 1, vac: 60 };
+        this.reset();
+      }
+      reset() {
+        this.t = 0; this.nextSpawn = 0; this.items = []; this.nextId = 1; this.beltPos = 0;
+        this.tcp = CELL.wait.slice(); this.phase = 'idle'; this.pt = 0; this.T = 0;
+        this.from = this.tcp.slice(); this.to = this.tcp.slice();
+        this.target = null; this.held = null; this.stacks = [[], [], []];
+        this.pressure = 0; this.valve = false; this.blow = false; this.sensor = false;
+        this.count = { picked: 0, missed: 0, failed: 0, sorted: [0, 0, 0] };
+        this.log = [];
+      }
+      say(msg) { this.log.unshift(`${this.t.toFixed(1)}s  ${msg}`); if (this.log.length > 6) this.log.pop(); }
+      dur(d) { return Math.max(0.45, 1.875 * d / this.cfg.vmax); }
+      holdForce(p = this.cfg.vac) { return p * 1000 * this.cfg.cups * Math.PI * (this.cfg.cupD / 2000) ** 2; }
+      needForce() {
+        const aPeak = 5.7735 * (CELL.safeZ - CELL.beltTop - CELL.box[2]) / (0.5 * 0.5) / 1000;
+        return 2 * this.cfg.mass * (9.81 + aPeak);
+      }
+      go(phase, T, to) { this.phase = phase; this.pt = 0; this.T = T; this.from = this.tcp.slice(); if (to) this.to = to; }
+      gripPoint(it) { return [it.x, it.y, CELL.beltTop + CELL.box[2]]; }
+      placePoint(k) { return [CELL.stackX[k], CELL.stackY, CELL.palletTop + (this.stacks[k].length + 1) * CELL.box[2]]; }
+
+      plan() {
+        for (const it of this.items) {
+          if (it.state !== 'belt') continue;
+          let T = 0.6;
+          for (let i = 0; i < 4; i++) T = this.dur(dist3(this.tcp, [it.x, it.y + this.cfg.belt * T, 320]));
+          const yTouch = it.y + this.cfg.belt * (T + 0.35 + 0.15);
+          if (yTouch > CELL.winMax) continue;
+          if (yTouch < CELL.winMin) return false;
+          this.target = it; this.go('approach', T); this.say(`Bám vật #${it.id} (${CELL.names[it.kind]})`);
+          return true;
+        }
+        return false;
+      }
+
+      step(dt) {
+        const c = this.cfg;
+        this.t += dt; this.beltPos += c.belt * dt;
+        if (this.t >= this.nextSpawn) {
+          const last = this.items.filter(i => i.state === 'belt').pop();
+          if (!last || last.y > CELL.yIn + 140) {
+            this.items.push({
+              id: this.nextId++,
+              kind: Math.floor(this.rng() * 3) % 3,
+              x: CELL.beltX + (this.rng() - 0.5) * 100,
+              y: CELL.yIn,
+              z: CELL.beltTop + CELL.box[2] / 2,
+              state: 'belt'
+            });
+            this.nextSpawn = this.t + c.interval;
+          }
+        }
+        this.sensor = false;
+        for (const it of this.items) {
+          if (it.state === 'belt' || it.state === 'skipped') {
+            it.y += c.belt * dt;
+            if (Math.abs(it.y - CELL.ySensor) < CELL.box[1] / 2) this.sensor = true;
+            if (it.y > CELL.yOut) {
+              if (it.state === 'belt') { this.count.missed++; this.say(`Bỏ lỡ vật #${it.id}`); }
+              it.state = 'gone';
+            }
+          }
+        }
+        this.items = this.items.filter(i => i.state !== 'gone');
+
+        const sealed = this.valve && (this.held || this.phase === 'grip');
+        const goal = sealed ? c.vac : this.valve ? c.vac * 0.08 : 0;
+        this.pressure += (goal - this.pressure) * (1 - Math.exp(-dt / (this.blow ? 0.025 : 0.06)));
+
+        this.pt += dt;
+        const u = this.T > 0 ? Math.min(1, this.pt / this.T) : 1, s = quintic(u), done = this.pt >= this.T;
+        const lerp = (a, b) => a.map((v, i) => v + (b[i] - v) * s);
+        const it = this.target;
+        if (it && !this.held && (this.phase === 'approach' || this.phase === 'descend') && it.y > CELL.winMax + 60) {
+          this.target = null; this.valve = false; this.v0 = c.belt; this.go('lift', 0.5);
+          return this.tcp;
+        }
+        switch (this.phase) {
+          case 'idle':
+            if (!this.plan() && dist3(this.tcp, CELL.wait) > 1) this.go('home', this.dur(dist3(this.tcp, CELL.wait)), CELL.wait.slice());
+            break;
+          case 'home':
+            this.tcp = lerp(this.from, this.to);
+            if (done) this.phase = 'idle';
+            break;
+          case 'approach': {
+            const g = this.gripPoint(it);
+            this.tcp = lerp(this.from, [g[0], g[1], g[2] + 90]);
+            if (done) this.go('descend', 0.35);
+            break;
+          }
+          case 'descend': {
+            const g = this.gripPoint(it);
+            this.tcp = [g[0], g[1], g[2] + 90 * (1 - s)];
+            if (u > 0.7) this.valve = true;
+            if (done) this.go('grip', 0.25);
+            break;
+          }
+          case 'grip': {
+            this.tcp = this.gripPoint(it);
+            const ok = this.pressure >= 0.7 * c.vac;
+            if (done) {
+              const strong = this.holdForce(this.pressure) >= this.needForce();
+              if (ok && strong) { it.state = 'held'; this.held = it; this.count.picked++; this.say(`Đã hút vật #${it.id}`); }
+              else { this.count.failed++; this.valve = false; it.state = 'skipped'; this.say(`Lỗi hút #${it.id}: lực giữ không đủ`); }
+              this.v0 = c.belt; this.go('lift', 0.5);
+            }
+            break;
+          }
+          case 'lift': {
+            const y1 = this.from[1] + this.v0 * this.T / 2;
+            this.tcp = [this.from[0], hermite(this.from[1], this.v0, y1, this.T, this.pt), this.from[2] + (CELL.safeZ - this.from[2]) * s];
+            if (done) {
+              if (this.held) { const p = this.placePoint(this.held.kind); this.go('transfer', this.dur(dist3(this.tcp, [p[0], p[1], CELL.safeZ])), [p[0], p[1], CELL.safeZ]); }
+              else { this.target = null; this.phase = 'idle'; }
+            }
+            break;
+          }
+          case 'transfer':
+            this.tcp = lerp(this.from, this.to);
+            if (done) { const p = this.placePoint(this.held.kind); this.go('lower', this.dur(dist3(this.tcp, p)), p); }
+            break;
+          case 'lower':
+            this.tcp = lerp(this.from, this.to);
+            if (done) { this.valve = false; this.blow = true; this.go('release', 0.15); }
+            break;
+          case 'release':
+            if (done) {
+              const b = this.held, k = b.kind;
+              b.state = 'placed'; b.x = this.to[0]; b.y = this.to[1]; b.z = this.to[2] - CELL.box[2] / 2;
+              this.stacks[k].push(b); this.count.sorted[k]++; this.say(`Đã xếp #${b.id} vào khay ${CELL.names[k]}`);
+              this.items = this.items.filter(i => i !== b);
+              this.held = null; this.target = null; this.blow = false;
+              this.go('retract', this.dur(CELL.safeZ - this.tcp[2]), [this.tcp[0], this.tcp[1], CELL.safeZ]);
+            }
+            break;
+          case 'retract':
+            this.tcp = lerp(this.from, this.to);
+            if (done) {
+              this.stacks.forEach((st, k) => { if (st.length >= CELL.maxStack) { this.stacks[k] = []; this.say(`Khay ${CELL.names[k]} đầy, đã chuyển đi`); } });
+              this.phase = 'idle';
+            }
+            break;
+        }
+        if (this.held) { this.held.x = this.tcp[0]; this.held.y = this.tcp[1]; this.held.z = this.tcp[2] - CELL.box[2] / 2; }
+        return this.tcp;
+      }
+    }
+
+    const conv = new Conveyor();
+    const cellState = { visible: false, running: false, speed: 1, acc: 0 };
+    const PHASE_LABEL = {
+      idle: 'Chờ vật', home: 'Về vị trí chờ', approach: 'Bám đuổi vật',
+      descend: 'Hạ đồng tốc', grip: 'Hút chân không', lift: 'Nhấc lên',
+      transfer: 'Vận chuyển', lower: 'Đặt xuống', release: 'Nhả vật (thổi khí)', retract: 'Rút lên'
+    };
+
+    function buildSuctionHead() {
+      if (!suctionHeadGroup) return;
+      while (suctionHeadGroup.children.length) suctionHeadGroup.remove(suctionHeadGroup.children[0]);
+      suctionCupMeshes = [];
+      // B-axis wrist flange (0 to -FLANGE_OFFSET = -80 mm)
+      const flangeTip = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, FLANGE_OFFSET, 20), matDarkMetal);
+      flangeTip.position.set(0, -FLANGE_OFFSET / 2, 0);
+      suctionHeadGroup.add(flangeTip);
+      const eeTip = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 10, 20), matAccent);
+      eeTip.position.set(0, -FLANGE_OFFSET, 0);
+      suctionHeadGroup.add(eeTip);
+
+      // Vacuum suction head (-80 to -170 mm)
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 55, 20), matDarkMetal);
+      rod.position.set(0, -(FLANGE_OFFSET + 27.5), 0);
+      suctionHeadGroup.add(rod);
+
+      const manifold = new THREE.Mesh(new THREE.CylinderGeometry(30, 30, 14, 24), matSilver);
+      manifold.position.set(0, -(FLANGE_OFFSET + 62), 0);
+      suctionHeadGroup.add(manifold);
+
+      suctionCupMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.15 });
+      const n = conv.cfg.cups;
+      const k = conv.cfg.cupD / 28;
+      const r = n === 1 ? k : Math.min(k, 1.4);
+      const spots = n === 1 ? [[0, 0]] : n === 2 ? [[0, -22], [0, 22]] : [[-20, -20], [-20, 20], [20, -20], [20, 20]];
+      for (const [sx, sz] of spots) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 8, 12), matSilver);
+        stem.position.set(sx, -(FLANGE_OFFSET + 72), sz);
+        suctionHeadGroup.add(stem);
+
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(7 * r, 14 * r, 14, 20), suctionCupMat);
+        cup.position.set(sx, -(FLANGE_OFFSET + 83), sz);
+        suctionHeadGroup.add(cup);
+        suctionCupMeshes.push(cup);
+      }
+    }
+
+    function buildWorkcell() {
+      while (workcellGroup.children.length) workcellGroup.remove(workcellGroup.children[0]);
+      const C = CELL;
+      const len = C.yOut - C.yIn;
+      const mid = (C.yOut + C.yIn) / 2;
+
+      const matFrame = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.5 });
+      const matBelt = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, metalness: 0.2 });
+      const matRail = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.7 });
+      const matPallet = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.75, metalness: 0.1 });
+
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(C.beltW, 20, len), matBelt);
+      bed.position.copy(r2tVec(C.beltX, mid, C.beltTop - 11));
+      workcellGroup.add(bed);
+
+      beltSlatGroup = new THREE.Group();
+      const slatMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+      for (let s = 0; s < len - 10; s += 100) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(C.beltW - 16, 2, 8), slatMat);
+        slat.position.copy(r2tVec(C.beltX, C.yIn + s + 4, C.beltTop));
+        beltSlatGroup.add(slat);
+      }
+      workcellGroup.add(beltSlatGroup);
+
+      for (const sx of [-1, 1]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(16, 36, len + 20), matRail);
+        rail.position.copy(r2tVec(C.beltX + sx * (C.beltW / 2 + 9), mid, C.beltTop - 10));
+        workcellGroup.add(rail);
+        for (const y of [C.yIn + 40, mid, C.yOut - 40]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(22, C.beltTop - 16, 22), matFrame);
+          leg.position.copy(r2tVec(C.beltX + sx * (C.beltW / 2 - 6), y, (C.beltTop - 32) / 2));
+          workcellGroup.add(leg);
+        }
+        const post = new THREE.Mesh(new THREE.BoxGeometry(18, 70, 24), matFrame);
+        post.position.copy(r2tVec(C.beltX + sx * (C.beltW / 2 + 24), C.ySensor, C.beltTop + 30));
+        workcellGroup.add(post);
+      }
+
+      sensorBeamMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(C.beltW + 34, 3, 3), sensorBeamMat);
+      beam.position.copy(r2tVec(C.beltX, C.ySensor, C.beltTop + 45));
+      workcellGroup.add(beam);
+
+      const winMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      for (const y of [C.winMin, C.winMax]) {
+        const mark = new THREE.Mesh(new THREE.BoxGeometry(C.beltW - 8, 2, 4), winMat);
+        mark.position.copy(r2tVec(C.beltX, y, C.beltTop + 1));
+        workcellGroup.add(mark);
+      }
+
+      const pTop = new THREE.Mesh(new THREE.BoxGeometry(370, 14, 140), matPallet);
+      pTop.position.copy(r2tVec(C.stackX[1], C.stackY, C.palletTop - 7));
+      workcellGroup.add(pTop);
+      for (const x of [C.stackX[0] - 40, C.stackX[1], C.stackX[2] + 40]) {
+        const pLeg = new THREE.Mesh(new THREE.BoxGeometry(36, C.palletTop - 2, 130), matPallet);
+        pLeg.position.copy(r2tVec(x, C.stackY, (C.palletTop - 26) / 2));
+        workcellGroup.add(pLeg);
+      }
+      C.stackX.forEach((x, k) => {
+        const pad = new THREE.Mesh(
+          new THREE.BoxGeometry(100, 2, 100),
+          new THREE.MeshStandardMaterial({ color: C.colorsHex[k], roughness: 0.6, opacity: 0.55, transparent: true })
+        );
+        pad.position.copy(r2tVec(x, C.stackY, C.palletTop + 1));
+        workcellGroup.add(pad);
+      });
+
+      workcellItemsGroup = new THREE.Group();
+      workcellGroup.add(workcellItemsGroup);
+      workcellGroup.visible = cellState.visible;
+    }
+
+    const boxGeomShared = new THREE.BoxGeometry(CELL.box[0], CELL.box[2], CELL.box[1]);
+    const capGeomShared = new THREE.BoxGeometry(34, 1.5, 34);
+    const capMatShared = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.3 });
+    const boxMatsShared = CELL.colorsHex.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.2 }));
+
+    function syncWorkcellVisuals() {
+      if (!cellState.visible) return;
+      if (beltSlatGroup) {
+        const len = CELL.yOut - CELL.yIn;
+        const off = conv.beltPos % 100;
+        let idx = 0;
+        for (let s = off; s < len - 10 && idx < beltSlatGroup.children.length; s += 100, idx++) {
+          beltSlatGroup.children[idx].position.copy(r2tVec(CELL.beltX, CELL.yIn + s + 4, CELL.beltTop));
+        }
+      }
+      if (sensorBeamMat) sensorBeamMat.color.setHex(conv.sensor ? 0x22c55e : 0xef4444);
+      if (suctionCupMat) {
+        if (conv.pressure > 0.7 * conv.cfg.vac) suctionCupMat.color.setHex(0x10b981);
+        else if (conv.valve) suctionCupMat.color.setHex(0xf59e0b);
+        else if (conv.blow) suctionCupMat.color.setHex(0x38bdf8);
+        else suctionCupMat.color.setHex(0x1e293b);
+      }
+      const allBoxes = [...conv.items, ...conv.stacks.flat()];
+      while (workcellItemsGroup.children.length < allBoxes.length) {
+        const g = new THREE.Group();
+        const m = new THREE.Mesh(boxGeomShared, boxMatsShared[0]);
+        const cap = new THREE.Mesh(capGeomShared, capMatShared);
+        cap.position.y = CELL.box[2] / 2 + 0.8;
+        g.add(m, cap);
+        workcellItemsGroup.add(g);
+      }
+      for (let i = 0; i < workcellItemsGroup.children.length; i++) {
+        const g = workcellItemsGroup.children[i];
+        if (i < allBoxes.length) {
+          const b = allBoxes[i];
+          g.visible = true;
+          g.children[0].material = boxMatsShared[b.kind];
+          g.position.copy(r2tVec(b.x, b.y, b.z));
+        } else {
+          g.visible = false;
+        }
+      }
+    }
+
+    function updateConvUI() {
+      const c = conv.cfg;
+      const elPhase = document.getElementById('cvPhase');
+      if (elPhase) elPhase.textContent = PHASE_LABEL[conv.phase] || conv.phase;
+      const elPicked = document.getElementById('cvPicked');
+      if (elPicked) elPicked.textContent = conv.count.picked;
+      const elMissed = document.getElementById('cvMissed');
+      if (elMissed) elMissed.textContent = conv.count.missed;
+      const elFailed = document.getElementById('cvFailed');
+      if (elFailed) elFailed.textContent = conv.count.failed;
+      const elSorted = document.getElementById('cvSorted');
+      if (elSorted) elSorted.textContent = `Phân loại: Đỏ ${conv.count.sorted[0]} · Vàng ${conv.count.sorted[1]} · Xanh ${conv.count.sorted[2]}`;
+      const elTcp = document.getElementById('cvTcp');
+      if (elTcp) elTcp.textContent = `[${conv.tcp.map(v => v.toFixed(0)).join(', ')}] mm`;
+      const elB = document.getElementById('cvB');
+      if (elB) elB.textContent = `${bAngleDeg(state.t1, state.t2, state.t3).toFixed(1)}°`;
+
+      const setLamp = (id, on, activeColor) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const dot = el.firstElementChild;
+        el.className = on
+          ? `flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-${activeColor}-500/60 text-${activeColor}-300 font-semibold`
+          : 'flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400';
+        if (dot) dot.className = `w-2.5 h-2.5 rounded-full inline-block shrink-0 ${on ? `bg-${activeColor}-400 shadow-[0_0_6px_currentColor]` : 'bg-slate-600'}`;
+      };
+      setLamp('ioSensor', conv.sensor, 'emerald');
+      setLamp('ioVac', conv.pressure >= 0.7 * c.vac, 'emerald');
+      setLamp('ioValve', conv.valve, 'amber');
+      setLamp('ioBlow', conv.blow, 'sky');
+
+      const elPress = document.getElementById('cvPress');
+      if (elPress) elPress.textContent = `${conv.pressure.toFixed(1)} kPa`;
+      const elBar = document.getElementById('cvBar');
+      if (elBar) elBar.style.width = `${Math.min(100, (conv.pressure / 85) * 100)}%`;
+
+      const F = conv.holdForce(), need = conv.needForce(), load = c.mass + 0.8, ok = F >= need && load <= 7;
+      const elForce = document.getElementById('cvForce');
+      if (elForce) {
+        elForce.innerHTML = `Lực hút F = ΔP·n·πd²/4 = <b class="text-sky-300">${F.toFixed(1)} N</b><br>` +
+          `Cần F ≥ 2·m·(g + a) = <b class="text-amber-300">${need.toFixed(1)} N</b> → <b class="${ok ? 'text-emerald-400' : 'text-rose-400'}">${ok ? 'ĐỦ GIỮ VẬT' : 'KHÔNG ĐỦ'}</b><br>` +
+          `Tải lên robot: ${load.toFixed(1)} / 7.0 kg (đầu hút ≈ 0.8 kg)${load > 7 ? ' <span class="text-rose-400 font-bold">— QUÁ TẢI</span>' : ''}`;
+      }
+      const elLog = document.getElementById('cvLog');
+      if (elLog) elLog.innerHTML = conv.log.length ? conv.log.map(l => `<div>${l}</div>`).join('') : '<div class="text-slate-500">Chưa có sự kiện...</div>';
+    }
+
+    function setCellVisible(on) {
+      cellState.visible = on;
+      workcellGroup.visible = on;
+      const chk = document.getElementById('cvShow');
+      if (chk) chk.checked = on;
+      const btn = document.getElementById('toggleWorkcell');
+      if (btn) {
+        btn.querySelector('span:last-child').textContent = on ? 'Bật' : 'Tắt';
+        btn.className = on
+          ? 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition'
+          : 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition';
+      }
+      if (on) {
+        const w = wristOf(conv.tcp);
+        const ik = solveIK(w[0], w[1], w[2], true);
+        if (ik.valid) { state.t1 = ik.t1; state.t2 = ik.t2; state.t3 = ik.t3; }
+        updateAll(false);
+        syncWorkcellVisuals();
+      } else {
+        setCellRunning(false);
+        updateAll(false);
+      }
+    }
+
+    function setCellRunning(on) {
+      cellState.running = on;
+      if (on && !cellState.visible) setCellVisible(true);
+      const btn = document.getElementById('cvRun');
+      if (btn) {
+        btn.innerHTML = on
+          ? '<i data-lucide="pause" class="w-3.5 h-3.5"></i> Tạm dừng'
+          : '<i data-lucide="play" class="w-3.5 h-3.5"></i> Chạy băng tải';
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function tickConveyorCycle(dtSec) {
+      if (!cellState.running) return;
+      cellState.acc += dtSec * cellState.speed;
+      let tcp = conv.tcp;
+      while (cellState.acc >= 1 / 240) {
+        tcp = conv.step(1 / 240);
+        cellState.acc -= 1 / 240;
+      }
+      const w = wristOf(tcp);
+      const ik = solveIK(w[0], w[1], w[2], true);
+      if (ik.valid) {
+        state.t1 = ik.t1; state.t2 = ik.t2; state.t3 = ik.t3;
+      }
+      updateAll(true);
+      syncWorkcellVisuals();
+      updateConvUI();
+    }
+
+    // =========================================================================
+    // 7. EVENT WIRING
+    // =========================================================================
+    function applySliderValues() {
+      state.autoDemo = false; state.animTarget = null; trajPlaying = false;
+      const v1 = parseFloat(document.getElementById('sliderT1').value);
+      const v2 = parseFloat(document.getElementById('sliderT2').value);
+      const v3 = parseFloat(document.getElementById('sliderT3').value);
+      if (state.fkCoordSys === 'yaskawa') {
+        [state.t1, state.t2, state.t3] = yaskawaToDhDeg(v1, v2, v3);
+      } else {
+        state.t1 = v1; state.t2 = v2; state.t3 = v3;
+      }
+      updateAll(true);
+    }
+
+    for (let i = 1; i <= 3; i++) {
+      const sl = document.getElementById(`sliderT${i}`), nm = document.getElementById(`numT${i}`);
+      sl.addEventListener('input', applySliderValues);
+      nm.addEventListener('change', () => {
+        let v = parseFloat(nm.value); if (isNaN(v)) v = 0;
+        sl.value = Math.max(parseFloat(sl.min), Math.min(parseFloat(sl.max), v));
+        applySliderValues();
+      });
+    }
+
+    document.getElementById('fkCoordSys').addEventListener('change', (e) => {
+      state.fkCoordSys = e.target.value;
+      updateFKCoordRanges();
+    });
+
+    ['D1', 'A1', 'A2', 'A3'].forEach(k => {
+      const el = document.getElementById('param' + k);
+      el.addEventListener('change', () => {
+        const v = parseFloat(el.value);
+        if (!isNaN(v) && v >= 0) { state[k.toLowerCase()] = v; buildRobotMeshes(); updateAll(false); }
+      });
+    });
+
+    document.getElementById('btnResetPose').addEventListener('click', () => {
+      state.autoDemo = false; trajPlaying = false;
+      state.animTarget = { t1: 0, t2: 90, t3: -U_OFFSET_DEG };
+    });
+
+    document.querySelectorAll('.pose-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.autoDemo = false; trajPlaying = false;
+        const [t1, t2, t3] = btn.dataset.pose.split(',').map(Number);
+        state.animTarget = { t1, t2, t3 };
+      });
+    });
+
+    document.getElementById('btnAutoDemo').addEventListener('click', () => {
+      trajPlaying = false; state.autoDemo = !state.autoDemo; state.animTarget = null;
+      document.getElementById('btnAutoDemo').querySelector('span').textContent = state.autoDemo ? 'Dừng Demo' : 'Chạy Demo';
+    });
+
+    // View Switcher (3D vs Charts)
+    function switchView(viewName) {
+      const is3D = viewName === '3d';
+      document.getElementById('vpanel-3d').classList.toggle('hidden', !is3D);
+      document.getElementById('vpanel-charts').classList.toggle('hidden', is3D);
+      document.getElementById('vtab-3d').className = is3D
+        ? 'px-3 py-1 rounded-md font-semibold bg-yaskawa-600 text-white shadow-sm transition flex items-center gap-1.5'
+        : 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5';
+      document.getElementById('vtab-charts').className = !is3D
+        ? 'px-3 py-1 rounded-md font-semibold bg-yaskawa-600 text-white shadow-sm transition flex items-center gap-1.5'
+        : 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5';
+      if (is3D) resizeRenderer();
+    }
+    document.getElementById('vtab-3d').addEventListener('click', () => switchView('3d'));
+    document.getElementById('vtab-charts').addEventListener('click', () => switchView('charts'));
+    document.getElementById('btnOpenCharts').addEventListener('click', () => switchView('charts'));
+
+    // Right Tabs
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.tab === tabName;
+        b.className = active
+          ? 'tab-btn py-2.5 px-1 font-semibold border-b-2 border-sky-400 text-sky-400 bg-slate-800/40 flex flex-col items-center justify-center gap-1 leading-tight'
+          : 'tab-btn py-2.5 px-1 font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex flex-col items-center justify-center gap-1 leading-tight';
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + tabName));
+      targetMarker.visible = (tabName === 'ik');
+      if (tabName === 'ind' && !cellState.visible) setCellVisible(true);
+      updateAll(false);
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    document.getElementById('matrixSelect').addEventListener('change', () => updateAll(false));
+
+    // Viewport Toggles
+    document.getElementById('toggleFrames').addEventListener('click', (e) => {
+      state.showFrames = !state.showFrames;
+      const btn = e.currentTarget;
+      btn.querySelector('span:last-child').textContent = state.showFrames ? 'Bật' : 'Tắt';
+      btn.className = state.showFrames
+        ? 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition'
+        : 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition';
+      updateAll(false);
+    });
+    document.getElementById('toggleCoordBox').addEventListener('click', (e) => {
+      state.showCoordBox = !state.showCoordBox;
+      const btn = e.currentTarget;
+      btn.querySelector('span:last-child').textContent = state.showCoordBox ? 'Bật' : 'Tắt';
+      btn.className = state.showCoordBox
+        ? 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition'
+        : 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition';
+      updateAll(false);
+    });
+    document.getElementById('toggleWorkcell').addEventListener('click', () => setCellVisible(!cellState.visible));
+    document.getElementById('cvShow').addEventListener('change', (e) => setCellVisible(e.target.checked));
+    document.getElementById('cvRun').addEventListener('click', () => setCellRunning(!cellState.running));
+    document.getElementById('cvReset').addEventListener('click', () => {
+      const keep = { ...conv.cfg };
+      setCellRunning(false);
+      conv.reset();
+      conv.cfg = keep;
+      const w = wristOf(conv.tcp);
+      const ik = solveIK(w[0], w[1], w[2], true);
+      if (ik.valid) { state.t1 = ik.t1; state.t2 = ik.t2; state.t3 = ik.t3; }
+      state.trail.length = 0;
+      trailLine.geometry.setFromPoints([]);
+      updateAll(false);
+      syncWorkcellVisuals();
+      updateConvUI();
+    });
+    document.getElementById('cvSpeed').addEventListener('input', (e) => {
+      cellState.speed = parseFloat(e.target.value);
+      document.getElementById('cvSpeedOut').textContent = cellState.speed.toFixed(2) + '×';
+    });
+    document.querySelectorAll('[data-cfg]').forEach(el => {
+      const k = el.dataset.cfg;
+      el.value = conv.cfg[k];
+      const lbl = document.getElementById('o_' + k);
+      if (lbl) lbl.textContent = k === 'interval' || k === 'mass' ? Number(conv.cfg[k]).toFixed(1) : conv.cfg[k];
+      el.addEventListener('input', () => {
+        conv.cfg[k] = parseFloat(el.value);
+        if (lbl) lbl.textContent = k === 'interval' || k === 'mass' ? Number(conv.cfg[k]).toFixed(1) : conv.cfg[k];
+        if (k === 'cups' || k === 'cupD') buildSuctionHead();
+        updateConvUI();
+      });
+    });
+
+    document.getElementById('toggleWorkspace').addEventListener('click', (e) => {
+      state.showWorkspace = !state.showWorkspace;
+      workspaceGroup.visible = state.showWorkspace;
+      const btn = e.currentTarget;
+      btn.querySelector('span:last-child').textContent = state.showWorkspace ? 'Bật' : 'Tắt';
+      btn.className = state.showWorkspace
+        ? 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium transition'
+        : 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition';
+    });
+    document.getElementById('toggleTrail').addEventListener('click', (e) => {
+      state.showTrail = !state.showTrail;
+      const btn = e.currentTarget;
+      btn.querySelector('span:last-child').textContent = state.showTrail ? 'Bật' : 'Tắt';
+      btn.className = state.showTrail
+        ? 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-medium transition'
+        : 'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition';
+      updateAll(false);
+    });
+    ['chkRF0', 'chkRF1', 'chkRF2', 'chkRF3'].forEach((id, idx) => {
+      document.getElementById(id).addEventListener('change', (e) => { state.showRF[idx] = e.target.checked; updateAll(false); });
+    });
+    document.getElementById('btnClearTrail').addEventListener('click', () => { state.trailPoints = []; trailGeo.setDrawRange(0, 0); });
+    document.getElementById('btnExportCSV').addEventListener('click', () => {
+      const { T03 } = computeFK();
+      const [S, L, U] = dhToYaskawaDeg(state.t1, state.t2, state.t3);
+      const csv = [
+        'S_deg,L_deg,U_deg,theta1_deg,theta2_deg,theta3_deg,X_mm,Y_mm,Z_mm',
+        `${S.toFixed(3)},${L.toFixed(3)},${U.toFixed(3)},${state.t1.toFixed(3)},${state.t2.toFixed(3)},${state.t3.toFixed(3)},${T03[0][3].toFixed(3)},${T03[1][3].toFixed(3)},${T03[2][3].toFixed(3)}`
+      ].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'gp7_kinematics_data.csv'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Camera Presets
+    document.querySelectorAll('.cam-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const c = btn.dataset.cam;
+        if (c === 'iso') { camState.theta = 0.75; camState.phi = 1.05; camState.radius = 1950; }
+        if (c === 'front') { camState.theta = Math.PI / 2; camState.phi = Math.PI / 2 - 0.05; camState.radius = 1950; }
+        if (c === 'side') { camState.theta = 0; camState.phi = Math.PI / 2 - 0.05; camState.radius = 1950; }
+        if (c === 'top') { camState.theta = 0.01; camState.phi = 0.08; camState.radius = 2100; }
+        updateCameraPosition();
+      });
+    });
+
+    // IK Controls
+    function previewIK() {
+      const x = parseFloat(document.getElementById('ikX').value) || 0;
+      const y = parseFloat(document.getElementById('ikY').value) || 0;
+      const z = parseFloat(document.getElementById('ikZ').value) || 0;
+      targetMarker.position.copy(r2tVec(x, y, z));
+      const res = solveIK(x, y, z, state.elbowUp);
+      const box = document.getElementById('ikStatusBox');
+      if (res.valid) {
+        box.className = 'rounded-lg p-2.5 text-xs bg-emerald-500/10 border border-emerald-500/30 text-emerald-300';
+        box.textContent = `Nghiệm hợp lệ: θ₁ = ${res.t1.toFixed(1)}°, θ₂ = ${res.t2.toFixed(1)}°, θ₃ = ${res.t3.toFixed(1)}°`;
+      } else {
+        box.className = 'rounded-lg p-2.5 text-xs bg-rose-500/10 border border-rose-500/30 text-rose-300';
+        box.textContent = 'Không thể với tới: ' + res.reason;
+      }
+      return res;
+    }
+    ['ikX', 'ikY', 'ikZ'].forEach(id => document.getElementById(id).addEventListener('input', previewIK));
+    document.querySelectorAll('.ik-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [x, y, z] = btn.dataset.ik.split(',').map(Number);
+        document.getElementById('ikX').value = x; document.getElementById('ikY').value = y; document.getElementById('ikZ').value = z;
+        const res = previewIK();
+        if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+      });
+    });
+    document.getElementById('btnElbowUp').addEventListener('click', () => {
+      state.elbowUp = true;
+      document.getElementById('btnElbowUp').className = 'py-2 px-3 rounded-lg bg-yaskawa-600 text-white font-semibold border border-blue-500 transition';
+      document.getElementById('btnElbowDown').className = 'py-2 px-3 rounded-lg bg-slate-900 text-slate-300 hover:text-white font-medium border border-slate-700 transition';
+      const res = previewIK(); if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+    });
+    document.getElementById('btnElbowDown').addEventListener('click', () => {
+      state.elbowUp = false;
+      document.getElementById('btnElbowDown').className = 'py-2 px-3 rounded-lg bg-yaskawa-600 text-white font-semibold border border-blue-500 transition';
+      document.getElementById('btnElbowUp').className = 'py-2 px-3 rounded-lg bg-slate-900 text-slate-300 hover:text-white font-medium border border-slate-700 transition';
+      const res = previewIK(); if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+    });
+    document.getElementById('btnSolveIK').addEventListener('click', () => {
+      state.autoDemo = false; trajPlaying = false;
+      const res = previewIK(); if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+    });
+    document.getElementById('btnRandomTarget').addEventListener('click', () => {
+      const ang = (Math.random() * 240 - 120) * DEG2RAD, r = 320 + Math.random() * 480, z = 200 + Math.random() * 750;
+      document.getElementById('ikX').value = Math.round(r * Math.cos(ang));
+      document.getElementById('ikY').value = Math.round(r * Math.sin(ang));
+      document.getElementById('ikZ').value = Math.round(z);
+      const res = previewIK(); if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+    });
+
+    // Trajectory Controls
+    document.getElementById('btnTrajCalc').addEventListener('click', runTrajectorySimulation);
+    document.getElementById('btnTrajPause').addEventListener('click', () => {
+      if (!currentTraj) return;
+      trajPlaying = !trajPlaying; if (trajPlaying) stepTrajectory();
+    });
+    document.getElementById('trajScrubber').addEventListener('input', e => {
+      if (!currentTraj) return;
+      trajPlaying = false; trajIdx = parseInt(e.target.value, 10);
+      [state.t1, state.t2, state.t3] = currentTraj.q[trajIdx];
+      updateAll(true);
+      document.getElementById('trajTimeLbl').textContent = `${currentTraj.t[trajIdx].toFixed(2)} / ${currentTraj.totalTime.toFixed(2)} s`;
+    });
+
+    // Jacobian Controls
+    ['qDot1', 'qDot2', 'qDot3'].forEach(id => document.getElementById(id).addEventListener('input', () => updateAll(false)));
+    document.getElementById('btnSingBoundary').addEventListener('click', () => { state.autoDemo = false; trajPlaying = false; state.animTarget = { t1: 0, t2: 45, t3: 0 }; });
+    document.getElementById('btnSingInternal').addEventListener('click', () => {
+      state.autoDemo = false; trajPlaying = false;
+      const res = solveIK(0, 0, 900, true);
+      if (res.valid) state.animTarget = { t1: res.t1, t2: res.t2, t3: res.t3 };
+    });
+
+    // Lessons & Quiz
+    document.querySelectorAll('.lesson-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const l = btn.dataset.lesson; state.autoDemo = false; trajPlaying = false;
+        if (l === '1') { state.showFrames = true; state.animTarget = { t1: 35, t2: 65, t3: -55 }; }
+        else if (l === '2') switchTab('dh');
+        else if (l === '3') { switchTab('jacobian'); state.animTarget = { t1: 0, t2: 45, t3: 0 }; }
+        else if (l === '4') { switchTab('traj'); runTrajectorySimulation(); }
+      });
+    });
+
+    const quizData = [
+      { q: '1. Góc xoắn α₁ giữa trục Z₀ (đế) và Z₁ (vai) bằng bao nhiêu?', opts: ['0°', '90°', '180°'], ans: 1, exp: 'Đúng! Z₀ thẳng đứng và Z₁ nằm ngang vuông góc nên α₁ = 90°.' },
+      { q: '2. Khi θ₃ = 0° (duỗi thẳng tay), robot gặp hiện tượng gì?', opts: ['Tăng tốc độ gấp đôi', 'Điểm kỳ dị khuỷu tay', 'Mất nguồn điện'], ans: 1, exp: 'Chính xác! Khi θ₃ = 0°, det(Jₚ) = 0 và robot mất 1 bậc tự do theo phương bán kính.' },
+      { q: '3. Tọa độ tâm cổ tay O₃ tại tư thế Home GP7 (S=0, L=0, U=0) là?', opts: ['[480, 0, 815] mm', '[0, 0, 927] mm', '[330, 445, 440] mm'], ans: 0, exp: 'Chuẩn! X = 40 + 440 = 480 mm, Y = 0 mm, Z = 330 + 445 + 40 = 815 mm.' }
+    ];
+    const quizAnswers = {};
+    function renderQuiz() {
+      document.getElementById('quizContainer').innerHTML = quizData.map((item, idx) => `
+        <div class="bg-slate-900/80 border border-slate-700/80 rounded-lg p-2.5 space-y-2">
+          <div class="font-medium text-slate-200">${item.q}</div>
+          <div class="grid grid-cols-1 gap-1.5">
+            ${item.opts.map((opt, oIdx) => {
+              const chosen = quizAnswers[idx] === oIdx, correct = oIdx === item.ans;
+              let cls = 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300';
+              if (quizAnswers[idx] !== undefined) {
+                if (correct) cls = 'bg-emerald-500/20 border-emerald-500 text-emerald-300 font-semibold';
+                else if (chosen) cls = 'bg-rose-500/20 border-rose-500 text-rose-300';
+              }
+              return `<button data-q="${idx}" data-o="${oIdx}" class="quiz-opt text-left px-2.5 py-1.5 rounded border transition ${cls}">${opt}</button>`;
+            }).join('')}
+          </div>
+          ${quizAnswers[idx] !== undefined ? `<div class="text-[11px] text-sky-300">${item.exp}</div>` : ''}
+        </div>
+      `).join('');
+      let score = 0; quizData.forEach((it, i) => { if (quizAnswers[i] === it.ans) score++; });
+      document.getElementById('quizScore').textContent = `Điểm: ${score}/${quizData.length}`;
+    }
+    document.getElementById('quizContainer').addEventListener('click', (e) => {
+      const btn = e.target.closest('.quiz-opt'); if (!btn) return;
+      quizAnswers[parseInt(btn.dataset.q)] = parseInt(btn.dataset.o); renderQuiz();
+    });
+
+    // Orbit Controls
+    let isDragging = false, prevX = 0, prevY = 0;
+    container.addEventListener('pointerdown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', e => {
+      if (!isDragging) return;
+      camState.theta += (e.clientX - prevX) * 0.008;
+      camState.phi = Math.max(0.08, Math.min(Math.PI / 2 - 0.04, camState.phi - (e.clientY - prevY) * 0.008));
+      prevX = e.clientX; prevY = e.clientY;
+      updateCameraPosition();
+    });
+    container.addEventListener('wheel', e => {
+      e.preventDefault();
+      camState.radius = Math.max(700, Math.min(3800, camState.radius + e.deltaY * 1.1));
+      updateCameraPosition();
+    }, { passive: false });
+
+    function resizeRenderer() {
+      const w = container.clientWidth, h = container.clientHeight;
+      if (w > 0 && h > 0) { camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); }
+    }
+    window.addEventListener('resize', resizeRenderer);
+
+    let demoTime = 0, lastFrameMs = performance.now();
+    function animate() {
+      requestAnimationFrame(animate);
+      const nowMs = performance.now();
+      const dtSec = Math.min(0.05, (nowMs - lastFrameMs) / 1000);
+      lastFrameMs = nowMs;
+      tickConveyorCycle(dtSec);
+      if (state.autoDemo) {
+        demoTime += 0.025;
+        state.t1 = 70 * Math.sin(demoTime);
+        state.t2 = 75 + 30 * Math.sin(demoTime * 1.4);
+        state.t3 = -80 + 35 * Math.cos(demoTime * 1.4);
+        updateAll(true);
+      } else if (state.animTarget) {
+        const k = 0.14;
+        const dt1 = state.animTarget.t1 - state.t1, dt2 = state.animTarget.t2 - state.t2, dt3 = state.animTarget.t3 - state.t3;
+        if (Math.abs(dt1) < 0.15 && Math.abs(dt2) < 0.15 && Math.abs(dt3) < 0.15) {
+          state.t1 = state.animTarget.t1; state.t2 = state.animTarget.t2; state.t3 = state.animTarget.t3; state.animTarget = null;
+        } else {
+          state.t1 += dt1 * k; state.t2 += dt2 * k; state.t3 += dt3 * k;
+        }
+        updateAll(true);
+      }
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      if (window.lucide) lucide.createIcons();
+      buildRobotMeshes();
+      buildWorkcell();
+      updateConvUI();
+      setCellVisible(true);
+      updateCameraPosition();
+      resizeRenderer();
+      updateFKCoordRanges();
+      previewIK();
+      renderQuiz();
+      currentTraj = planTrajectory('linear', [450,-260,300], [650,260,520], 220, 450, 'elbow_up');
+      renderTrajectoryCharts(currentTraj);
+      document.getElementById('trajSummary').textContent =
+        `Độ dài: ${currentTraj.totalLen.toFixed(1)} mm | T=${currentTraj.totalTime.toFixed(2)} s | Sai số max: ${Math.max(...currentTraj.err).toExponential(2)} mm | Hợp lệ: ${currentTraj.allValid ? 'Có' : 'Không!'}`;
+      document.getElementById('trajScrubber').max = Math.max(0, currentTraj.q.length - 1);
+      animate();
+    };
+  </script>
+</body>
+</html>
